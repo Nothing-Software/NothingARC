@@ -12,6 +12,12 @@ use crate::App;
 use crate::palette::Pal;
 use crate::view::{UI, UI_MED, UI_SMALL};
 
+mod live;
+#[cfg(not(target_arch = "wasm32"))]
+mod session;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use session::{WIDTH as COMPOSER_ACCOUNT_WIDTH, composer_button, shows_composer_button};
+
 const OVERLAY: &str = "arc.accounts";
 const TRIGGER: &str = "arc-accounts-trigger";
 const PROFILE: &str = "arc-accounts-profile";
@@ -37,8 +43,12 @@ enum Panel {
 }
 
 enum Content {
-    Unavailable,
-    Preview { selected: usize },
+    Live,
+    Preview {
+        selected: usize,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Session(session::Picker),
 }
 
 enum Event {
@@ -102,7 +112,10 @@ fn toggle(s: &mut App, anchor: &'static str, tx: &mut Tx) {
     let content = if crate::flag("--fixture") && matches!(*s.source, crate::app::Source::Fixture) {
         Content::Preview { selected: 0 }
     } else {
-        Content::Unavailable
+        if s.live() {
+            s.sync_catalogs(None);
+        }
+        Content::Live
     };
     step(
         s.kernel.slots.get_mut(&PANEL),
@@ -113,9 +126,14 @@ fn toggle(s: &mut App, anchor: &'static str, tx: &mut Tx) {
 }
 
 fn close(s: &mut App, tx: &mut Tx) {
-    let Panel::Open { anchor, .. } = *s.kernel.slots.get(&PANEL) else {
+    let Panel::Open { anchor, content } = s.kernel.slots.get(&PANEL) else {
         return;
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(content, Content::Session(picker) if picker.saving()) {
+        return;
+    }
+    let anchor = *anchor;
     step(s.kernel.slots.get_mut(&PANEL), Event::Close);
     s.on_overlay_closed(OVERLAY);
     tx.return_focus(anchor, tx.focus_visible());
@@ -219,32 +237,10 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
                 .child(icon(&ic::CLOSE, 14.0).color(p.icon_muted))
                 .on_press(close),
         );
-    let (subtitle, body) = match *content {
-        Content::Unavailable => (
+    let (subtitle, body) = match content {
+        Content::Live => (
             copy("Current local profile", "Текущий локальный профиль"),
-            col()
-                .w_full()
-                .padding(12.0)
-                .gap(4.0)
-                .radius(CONTROL_RADIUS)
-                .border(1.0, p.border)
-                .fill(p.layer2)
-                .child(
-                    text(copy(
-                        "Account service is not connected",
-                        "Сервис аккаунтов не подключён",
-                    ))
-                    .font(UI_MED)
-                    .color(p.text),
-                )
-                .child(
-                    text(copy(
-                        "Session account selection and usage will appear here.",
-                        "Здесь появятся выбор аккаунта для сессии и данные об использовании.",
-                    ))
-                    .font(UI_SMALL)
-                    .color(p.muted),
-                ),
+            live::list(s, &p, width),
         ),
         Content::Preview { selected } => (
             copy(
@@ -254,13 +250,27 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
             col()
                 .w_full()
                 .gap(6.0)
-                .child(preview_row(&p, 0, selected == 0, width))
-                .child(preview_row(&p, 1, selected == 1, width)),
+                .child(preview_row(&p, 0, *selected == 0, width))
+                .child(preview_row(&p, 1, *selected == 1, width)),
+        ),
+        #[cfg(not(target_arch = "wasm32"))]
+        Content::Session(picker) => (
+            copy(
+                "Fixed account for this chat",
+                "Закреплённый аккаунт для этого чата",
+            ),
+            session::view(s, &p, picker),
         ),
     };
-    let connect = action(&p, "arc-account-connect", "Continue with ChatGPT")
-        .disabled(true)
-        .opacity(0.55);
+    let connect = action(&p, "arc-account-connect", "Continue with ChatGPT");
+    let connect = if matches!(content, Content::Live) && s.live() {
+        connect.on_press(|s: &mut App, tx: &mut Tx| {
+            close(s, tx);
+            s.open_connect(Some(live::OPENAI), true, tx);
+        })
+    } else {
+        connect.disabled(true).opacity(0.55)
+    };
     let providers = action(
         &p,
         "arc-account-settings",
@@ -271,7 +281,20 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
         s.open_settings_at(crate::settings::pages::Page::Providers);
     });
     let secondary = match content {
-        Content::Unavailable => providers,
+        Content::Live
+            if live::integration(s)
+                .is_some_and(|entry| entry.connections.iter().any(live::is_account)) =>
+        {
+            action(
+                &p,
+                "arc-account-limits",
+                copy("Manage limits", "Управление лимитами"),
+            )
+            .on_press(|_: &mut App, tx: &mut Tx| {
+                crate::open_in::open_external(tx, "https://chatgpt.com/settings/usage");
+            })
+        }
+        Content::Live => providers,
         Content::Preview { .. } => action(
             &p,
             "arc-account-limits",
@@ -279,6 +302,8 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
         )
         .disabled(true)
         .opacity(0.55),
+        #[cfg(not(target_arch = "wasm32"))]
+        Content::Session(_) => el(),
     };
     let footer = if width >= 390.0 {
         row()
@@ -291,13 +316,17 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
     } else {
         col().w_full().gap(6.0).child(connect).child(secondary)
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let in_composer = matches!(content, Content::Session(_));
+    #[cfg(target_arch = "wasm32")]
+    let in_composer = false;
     let popup = col()
         .key(OVERLAY)
         .role("dialog")
         .label_static(heading)
         .anchored(
             *anchor,
-            if *anchor == PROFILE {
+            if *anchor == PROFILE || in_composer {
                 Side::Top
             } else {
                 Side::Bottom
@@ -315,7 +344,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
         .child(header)
         .child(text(subtitle).font(UI_SMALL).color(p.muted))
         .child(body)
-        .child(footer);
+        .children((!in_composer).then_some(footer));
     let scrim = el()
         .key("arc-accounts-dismiss")
         .a11y_hidden()

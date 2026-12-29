@@ -528,6 +528,17 @@ impl Server {
         self.write("POST", &format!("/api/session/{session}/prompt"), Some(serde_json::json!({ "text": text }))).await.map(|_| ())
     }
 
+    /// Reads ARC's saved account choice without returning any credential contents.
+    pub async fn arc_fixed_account(&self, session: &str) -> Result<Option<String>, WireError> {
+        let value = self.get(&format!("/api/session/{}", encode_component(session))).await?;
+        Ok(value["data"]["metadata"]["arc.fixedChatGPTAccount"].as_str().map(str::to_owned))
+    }
+
+    pub async fn set_arc_fixed_account(&self, session: &str, account: Option<&str>) -> Result<(), WireError> {
+        let path = format!("/api/session/{}/arc-account", encode_component(session));
+        self.write("PUT", &path, Some(serde_json::json!({ "accountID": account }))).await.map(|_| ())
+    }
+
     /// `POST /session/:id/prompt` with an id and files; returns the id the server gave the
     /// message (`data.id`), which is `prompt.id` when that was set.
     pub async fn send(&self, session: &str, prompt: &Prompt) -> Result<Option<String>, WireError> {
@@ -634,6 +645,9 @@ impl Server {
         }
         if let Some(m) = model {
             body["model"] = serde_json::json!({ "id": m.id, "providerID": m.provider });
+            if self.is_local() && m.provider == "openai" {
+                body["arcPinPrimaryChatGPT"] = true.into();
+            }
             if !m.variant.is_empty() && m.variant != "default" {
                 body["model"]["variant"] = m.variant.clone().into();
             }

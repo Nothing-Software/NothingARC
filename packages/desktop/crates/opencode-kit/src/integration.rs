@@ -96,6 +96,8 @@ pub struct Connection {
     pub label: String,
     /// `key`, `oauth` or `external` for a credential.
     pub method: String,
+    /// The registered OAuth flow, when the server includes it.
+    pub method_id: Option<String>,
     /// Set when the connection needs a fresh sign-in.
     pub status: Option<ConnectionStatus>,
     /// Experimental: the configured identity this sign-in belongs to (`experimental.identity`),
@@ -274,10 +276,10 @@ fn parse_connection(v: &Value) -> Connection {
     let status = connection_status(&v["status"]);
     if credential {
         let identity = s(&v["experimental"], "identity").filter(|id| !id.is_empty());
-        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), method: s(v, "method").unwrap_or_default(), status, identity };
+        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), method: s(v, "method").unwrap_or_default(), method_id: s(v, "methodID"), status, identity };
     }
     let name = s(v, "name").unwrap_or_default();
-    Connection { credential, label: format!("${name}"), id: name, method: String::new(), status, identity: None }
+    Connection { credential, label: format!("${name}"), id: name, method: String::new(), method_id: None, status, identity: None }
 }
 
 fn connection_status(v: &Value) -> Option<ConnectionStatus> {
