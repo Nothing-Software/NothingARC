@@ -15,8 +15,8 @@ use super::view::takes_focus;
 use super::{PopupHost, SubOpen};
 
 const PAD: f32 = 4.0;
-const RADIUS: f32 = 6.0;
-const ROW_RADIUS: f32 = 4.0;
+const RADIUS: f32 = crate::style::SURFACE_RADIUS;
+const ROW_RADIUS: f32 = crate::style::CONTROL_RADIUS;
 const ROW_X: f32 = 8.0;
 const ROW_H: f32 = 4.0 + 19.5 + 4.0;
 const GAP: f32 = 8.0;
