@@ -8,6 +8,8 @@ The [UI map and design specification](design.md) describe how the Nothing Softwa
 
 Install Git, Rustup, and Visual Studio with the C++ x64 build tools and Windows SDK. The Rune workspace pins Rust and its components in [rust-toolchain.toml](../packages/desktop/rust-toolchain.toml). The desktop guardrails also need Node.js 18+ or Bun. Run Cargo and Rune scripts from the desktop workspace as described in the [upstream instructions](../packages/desktop/README.md).
 
+For local sessions, put a compatible upstream CLI on PATH. The `v2.7.0` release provides a Windows CLI archive and `SHA256SUMS`. ARC can also connect to an explicitly configured server.
+
 ```powershell
 Set-Location packages/desktop
 rustup toolchain install
@@ -27,11 +29,21 @@ After visual checks, run the pre-push guardrails in the desktop workspace.
 pwsh scripts/guardrails.ps1
 ```
 
+In the Windows source build, the window title is ARC, its app ID is `software.nothing.arc`, and its URL scheme is `nothing-arc`. The app uses the `nothing-arc.debug` profile in a debug build and `nothing-arc` in a release build. Its managed local server keeps configuration and state in that profile and binds to an OS-assigned loopback port. ARC disables the official desktop updater. Windows file properties use the numeric form of the ARC version.
+
 ## Versions and upstream updates
 
 [version.txt](version.txt) tracks the ARC version. In `f2.7.1`, `2.7` is the upstream release line and `1` is the first ARC update on that line. Increment the final number for each ARC update. [upstream.toml](upstream.toml) records the exact upstream tag and commit separately.
 
 Work on `custom/2.7` for the current line. When upstream publishes `v2.8.0`, fetch its exact tag and compare the peeled commit with the official release. Use the same Windows smoke procedure on the untouched tag before applying ARC changes.
+
+On a new clone of the fork, add the read-only upstream remote before fetching.
+
+```powershell
+git remote add upstream https://github.com/anomalyco/opencode.git
+git remote set-url --push upstream DISABLED
+git config remote.pushDefault origin
+```
 
 ```powershell
 git fetch --no-tags upstream refs/tags/v2.8.0:refs/tags/v2.8.0

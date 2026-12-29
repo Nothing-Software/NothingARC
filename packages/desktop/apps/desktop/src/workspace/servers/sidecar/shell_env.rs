@@ -55,27 +55,27 @@ fn strip_appimage_env(env: &mut BTreeMap<String, String>) {
 /// Desktop's `preferApplicationEnvironment` + `ensureLoopbackNoProxy` + AppImage env stripping
 /// (`packages/desktop/src/main/lifecycle/environment.ts:49-60,136-147`,
 /// `packages/client/src/service-contender.ts:13-25`, `opencode#67594`).
-pub(super) fn service_env(isolated: bool) -> BTreeMap<String, String> {
+pub(super) fn service_env() -> BTreeMap<String, String> {
     let mut env = utf8_env_vars();
     strip_appimage_env(&mut env);
     #[cfg(unix)]
     if let Some(shell_env) = SHELL_ENV.get_or_init(load_unix_shell_env) {
         apply_unix_shell_env(&mut env, shell_env);
     }
-    apply_service_overrides(&mut env, isolated);
+    apply_service_overrides(&mut env);
     env
 }
 
 /// Same as [`service_env`], but on Unix only merges the login-shell environment if it has already
 /// been probed so quitting the app never blocks on a shell subprocess.
-pub(super) fn cached_service_env(isolated: bool) -> BTreeMap<String, String> {
+pub(super) fn cached_service_env() -> BTreeMap<String, String> {
     let mut env = utf8_env_vars();
     strip_appimage_env(&mut env);
     #[cfg(unix)]
     if let Some(Some(shell_env)) = SHELL_ENV.get() {
         apply_unix_shell_env(&mut env, shell_env);
     }
-    apply_service_overrides(&mut env, isolated);
+    apply_service_overrides(&mut env);
     env
 }
 
@@ -91,16 +91,32 @@ fn apply_unix_shell_env(env: &mut BTreeMap<String, String>, shell_env: &BTreeMap
     }
 }
 
-fn apply_service_overrides(env: &mut BTreeMap<String, String>, isolated: bool) {
+fn apply_service_overrides(env: &mut BTreeMap<String, String>) {
     env.insert("OPENCODE_EXPERIMENTAL_ICON_DISCOVERY".into(), "true".into());
     env.insert("OPENCODE_EXPERIMENTAL_FILEWATCHER".into(), "true".into());
     env.insert("OPENCODE_CLIENT".into(), "desktop".into());
 
-    if isolated && let Some(data) = super::host::data_dir() {
-        env.insert("XDG_STATE_HOME".into(), data.to_string_lossy().into_owned());
-    }
-
+    apply_arc_profile(env);
     apply_loopback_no_proxy(env);
+}
+
+fn apply_arc_profile(env: &mut BTreeMap<String, String>) {
+    let Some(profile) = crate::dirs::app() else { return };
+    let folders = [
+        ("XDG_CONFIG_HOME", profile.config()),
+        ("XDG_DATA_HOME", profile.data()),
+        ("XDG_STATE_HOME", profile.data()),
+        ("XDG_CACHE_HOME", profile.cache()),
+    ];
+    env.retain(|key, _| {
+        !folders.iter().any(|(name, _)| key.eq_ignore_ascii_case(name))
+            && !key.eq_ignore_ascii_case("OPENCODE_CONFIG_DIR")
+            && !key.eq_ignore_ascii_case("OPENCODE_DISABLE_AUTOUPDATE")
+    });
+    for (name, path) in folders {
+        env.insert(name.into(), path.to_string_lossy().into_owned());
+    }
+    env.insert("OPENCODE_DISABLE_AUTOUPDATE".into(), "1".into());
 }
 
 /// Full user environment merged with the cached Unix login-shell environment, for plugin child
@@ -204,6 +220,7 @@ pub(super) fn apply_saved_service_env(
         env.retain(|existing, _| !existing.eq_ignore_ascii_case(&k));
         env.insert(k, v);
     }
+    apply_arc_profile(env);
     // Keep loopback bypasses intact if the saved env also overrides NO_PROXY / no_proxy.
     apply_loopback_no_proxy(env);
 }

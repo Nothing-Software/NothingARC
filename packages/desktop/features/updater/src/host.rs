@@ -240,6 +240,7 @@ fn decide_now(rooted: bool, harness_writes: bool) -> Decision {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HostGate {
     Policy(Decision),
+    ProductDisabled,
     PackageManaged,
     EnvDisabled,
 }
@@ -252,6 +253,7 @@ impl HostGate {
     const fn as_str(self) -> &'static str {
         match self {
             Self::Policy(decision) => decision_str(decision),
+            Self::ProductDisabled => "product_disabled",
             Self::PackageManaged => "package_managed",
             Self::EnvDisabled => "env_disabled",
         }
@@ -259,6 +261,9 @@ impl HostGate {
 }
 
 fn eval_host_gate(decision: Decision) -> HostGate {
+    if crate::registered_config().is_some_and(|config| !config.enabled) {
+        return HostGate::ProductDisabled;
+    }
     if !decision.allowed() || decision == Decision::OptedIn {
         return HostGate::Policy(decision);
     }
@@ -361,6 +366,7 @@ fn log_suppressed_once(gate: HostGate) {
         HostGate::Policy(Decision::ScratchRootSuppressed) => {
             "scratch root (RUNE_DIRS_ROOT); set OPENCODE_RUNE_ALLOW_HARNESS_UPDATES=1 or debug OPENCODE_RUNE_UPDATE_FEED to opt in"
         }
+        HostGate::ProductDisabled => "disabled for this product",
         HostGate::PackageManaged => "package-managed install (Nix)",
         HostGate::EnvDisabled => "disabled via OPENCODE_DISABLE_AUTOUPDATE",
         HostGate::Policy(_) => return,

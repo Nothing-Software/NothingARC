@@ -581,25 +581,6 @@ pub(crate) fn display_version(s: &App) -> String {
     }
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-pub mod apply {
-    pub fn run_if_asked() {
-        // Populate build provenance and updates_dir before early `--apply-update` / Linux CLI
-        // handlers build host `LinuxUpdateConfig` or `SupervisorOptions`.
-        super::init();
-        #[cfg(windows)]
-        {
-            // Leave standby image warming to `rune-update`'s supervisor; premature unchunked
-            // `PrefetchVirtualMemory` here stalls helper entry / exit wait by ~150-207 ms on Windows.
-            opencode_feature_updater::apply::run_if_asked_with(crate::dirs::data, crate::launch::product);
-        }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            opencode_feature_updater::apply::run_if_asked_with(crate::dirs::data);
-        }
-    }
-}
-
 pub fn build_channel() -> &'static str {
     match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
         Some(ch) if !ch.is_empty() => ch,
@@ -607,12 +588,9 @@ pub fn build_channel() -> &'static str {
     }
 }
 
-/// This build's version: `OPENCODE_RUNE_VERSION` when the build set it, else the crate's.
+/// The ARC release identifier is independent of the upstream build and Cargo versions.
 pub fn build_version() -> &'static str {
-    match option_env!("OPENCODE_RUNE_VERSION") {
-        Some(v) if !v.is_empty() => v,
-        _ => env!("CARGO_PKG_VERSION"),
-    }
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../arc/version.txt")).trim_ascii()
 }
 
 /// The commit this build was made from (`build.rs`), when known. Kept in `.rdata` as
@@ -635,6 +613,7 @@ fn request_update_quit(on_decision: Box<dyn FnOnce(bool) + Send>) -> bool {
 pub fn init() {
     #[cfg(not(target_arch = "wasm32"))]
     opencode_feature_updater::configure(UpdaterConfig {
+        enabled: false,
         build: BuildInfo {
             channel: build_channel(),
             version: build_version(),

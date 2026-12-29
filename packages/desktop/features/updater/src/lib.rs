@@ -86,6 +86,8 @@ pub struct BuildInfo {
 /// Process-wide configuration registered once at startup by the host app.
 #[derive(Clone, Copy)]
 pub struct UpdaterConfig {
+    /// Whether this product has a native update service.
+    pub enabled: bool,
     pub build: BuildInfo,
     pub updates_dir: fn() -> Option<PathBuf>,
     /// Formats a raw OS/helper error string for user-facing failure toasts.

@@ -527,11 +527,6 @@ pub fn run_native() {
         rune::handoff::shed_pca_compat_layers();
         rune::handoff::leave_install_folder();
     }
-    // Before anything else starts: an update helper exits here before runtime/feature init.
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-    updater::apply::run_if_asked();
-    #[cfg(target_os = "linux")]
-    rune::handoff::exit_after_appimage_install_if_asked();
     // Configure mimalloc on Linux before any `run_native` helper allocates on the main thread so
     // initial small pages commit in 16 KiB steps on demand (no-op on Windows/macOS system heaps).
     commit_pages_on_demand();

@@ -19,6 +19,12 @@ pub const OPENCODE_SCHEME: &str = "opencode";
 pub const STABLE_ID: &str = "ai.opencode.desktop";
 pub const DEV_ID: &str = "ai.opencode.desktop.dev";
 pub const LOCAL_ID: &str = "ai.opencode.desktop.local";
+const ARC_ID: &str = "software.nothing.arc";
+
+fn arc_build() -> bool {
+    option_env!("OPENCODE_RUNE_BUNDLE_ID") == Some(ARC_ID)
+}
+
 /// Internal single-instance lock namespace shared across upgrades.
 pub(crate) const FAMILY: &str = "anomaly.opencode-rune";
 /// Pre-consolidation Windows Rune dev uninstall/registration ID, retained for migration.
@@ -135,7 +141,7 @@ impl Product {
     }
 
     pub fn family(&self) -> &str {
-        FAMILY
+        if arc_build() { ARC_ID } else { FAMILY }
     }
 
     pub fn version(&self) -> &str {
@@ -161,6 +167,15 @@ impl Product {
     /// Converts this OpenCode channel identity into a generic `rune_update::win_install::ProductSpec`.
     #[cfg(feature = "runtime")]
     pub fn to_spec(&self) -> ProductSpec {
+        if arc_build() {
+            return ProductSpec::new(&self.name, &self.id, EXE, &self.version)
+                .with_folder(&self.folder)
+                .with_family(ARC_ID, Vec::new())
+                .with_scheme(&self.scheme)
+                .with_companion_dll(DLL)
+                .with_publisher("Nothing Software")
+                .with_homepage("https://github.com/Nothing-Software/NothingARC");
+        }
         let build_channel = option_env!("OPENCODE_RUNE_BUILD_CHANNEL")
             .filter(|s| !s.is_empty())
             .unwrap_or("local");

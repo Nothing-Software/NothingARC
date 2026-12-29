@@ -157,13 +157,13 @@ pub fn disable() {
             wake_all();
         }
     }
-    let (reuse, isolated) = server_flags();
+    let (reuse, _) = server_flags();
     // Never stop a reused development server (`background-service.ts:123`).
     if reuse {
         return;
     }
-    let env = shell_env::cached_service_env(isolated);
-    let Some(file) = registration_file(false, isolated, Some(&env)) else { return };
+    let env = shell_env::cached_service_env();
+    let Some(file) = registration_file(false, Some(&env)) else { return };
     let _ = std::thread::Builder::new().name("opencode-sidecar-stop".into()).spawn(move || {
         let _guard = STOP_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !host::local_server_disabled() {
@@ -198,7 +198,7 @@ pub fn reconnect_with_tokens() -> Result<(Server, (u64, u64)), String> {
 /// `packages/gui-plugins/src/pairing/main.ts:76-81`).
 pub fn resolve_cli_command() -> (Option<Vec<String>>, BTreeMap<String, String>) {
     let (_, isolated) = server_flags();
-    let env = shell_env::service_env(isolated);
+    let env = shell_env::service_env();
     let command = cli::resolve(&env, isolated).ok().map(|c| c.command).filter(|c| !c.is_empty());
     (command, env)
 }
@@ -207,7 +207,7 @@ pub fn resolve_cli_command() -> (Option<Vec<String>>, BTreeMap<String, String>) 
 /// fast path lookup without spawning `--version` on the UI thread.
 pub fn cached_cli_command() -> Option<Vec<String>> {
     let (_, isolated) = server_flags();
-    let env = shell_env::service_env(isolated);
+    let env = shell_env::service_env();
     cli::resolve_fast(&env, isolated).filter(|c| !c.is_empty())
 }
 
@@ -236,8 +236,8 @@ pub(crate) fn bundled_probe_version() -> Option<String> {
 
 /// Registration `service.json` path from the cached login-shell env (never spawns a shell).
 pub(crate) fn registration_file_cached() -> Option<PathBuf> {
-    let (reuse, isolated) = server_flags();
-    registration_file(reuse, isolated, Some(&shell_env::cached_service_env(isolated)))
+    let (reuse, _) = server_flags();
+    registration_file(reuse, Some(&shell_env::cached_service_env()))
 }
 
 /// Rejects `head_start` candidates conflicting with a published sidecar or `bundled_probe_version`.
@@ -412,13 +412,13 @@ pub fn shutdown_on_quit(stop_service: bool) {
     if !stop_service || !managed() {
         return;
     }
-    let (reuse, isolated) = server_flags();
+    let (reuse, _) = server_flags();
     // A reused development server belongs to whoever started it (`background-service.ts:123`).
     if reuse {
         return;
     }
-    let env = shell_env::cached_service_env(isolated);
-    let Some(file) = registration_file(false, isolated, Some(&env)) else { return };
+    let env = shell_env::cached_service_env();
+    let Some(file) = registration_file(false, Some(&env)) else { return };
     if let Err(err) = service::stop(&file, service::PtyMode::Clear, service::QUIT_TIMING) {
         eprintln!("opencode-rune: failed to stop local background service on quit: {err}");
     }
@@ -675,12 +675,13 @@ fn probe_initial() -> Option<ConnectedService> {
 fn server_flags() -> (bool, bool) {
     let packaged = !cfg!(debug_assertions);
     let flag = |k: &str| std::env::var_os(k).is_some_and(|v| v == "1");
-    let reuse = !packaged && flag("OPENCODE_DESKTOP_REUSE_SERVER");
+    let reuse = !packaged && flag("OPENCODE_DESKTOP_REUSE_SERVER")
+        && std::env::var_os("OPENCODE_DESKTOP_REUSE_SERVICE_FILE").is_some_and(|path| !path.is_empty());
     let isolated = !packaged && !reuse && flag("OPENCODE_DESKTOP_ISOLATED_SERVER");
     (reuse, isolated)
 }
 
-fn registration_file(reuse: bool, isolated: bool, env: Option<&BTreeMap<String, String>>) -> Option<PathBuf> {
+fn registration_file(reuse: bool, env: Option<&BTreeMap<String, String>>) -> Option<PathBuf> {
     let var = |k: &str| shell_env::lookup_env(env, k);
     if reuse {
         if let Some(custom) = var("OPENCODE_DESKTOP_REUSE_SERVICE_FILE").filter(|v| !v.is_empty()) {
@@ -688,7 +689,7 @@ fn registration_file(reuse: bool, isolated: bool, env: Option<&BTreeMap<String, 
         }
         return service::state_dir_with(var).map(|d| d.join("opencode").join("service.json"));
     }
-    let state = if isolated { host::data_dir()? } else { service::state_dir_with(var)? };
+    let state = host::data_dir()?;
     let name = opencode_kit::local_service::registration_filename(var);
     Some(state.join("opencode").join(name))
 }
@@ -696,10 +697,10 @@ fn registration_file(reuse: bool, isolated: bool, env: Option<&BTreeMap<String, 
 /// BackgroundService.ensure (packages/desktop/src/main/service/background-service.ts:52-156).
 fn ensure_service(mode: ConnectMode, policy: VersionPolicy, disposed: &AtomicBool) -> Result<ConnectedService, String> {
     let (reuse, isolated) = server_flags();
-    let mut env = shell_env::service_env(isolated);
+    let mut env = shell_env::service_env();
     let resolved = cli::resolve(&env, isolated)?;
     let file =
-        registration_file(reuse, isolated, Some(&env)).ok_or_else(|| "Could not resolve service registration path".to_owned())?;
+        registration_file(reuse, Some(&env)).ok_or_else(|| "Could not resolve service registration path".to_owned())?;
     if let Some(saved) = shell_env::saved_service_env(&file, &env)
         && !saved.is_empty()
     {
@@ -738,6 +739,10 @@ fn ensure_service(mode: ConnectMode, policy: VersionPolicy, disposed: &AtomicBoo
         command.push("0.0.0.0".into());
         command.push("--port".into());
         command.push(0x0c0c_u16.to_string());
+    } else if !reuse {
+        // The ARC service publishes its assigned port in the ARC registration file.
+        // Let the OS choose it so ARC can run alongside an installed OpenCode service.
+        command.extend(["--hostname", "127.0.0.1", "--port", "0"].map(str::to_owned));
     }
 
     let run = |req_version: Option<&str>| {

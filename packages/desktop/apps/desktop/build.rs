@@ -118,11 +118,14 @@ fn main() {
     }
     // The exe's icon (Explorer, the taskbar, Alt+Tab, a pinned shortcut), version and manifest.
     let title = env("OPENCODE_RUNE_WINDOW_TITLE").unwrap_or_else(|| win_install::default_name(env("OPENCODE_RUNE_BUILD_CHANNEL").as_deref()).into());
-    let version = env("OPENCODE_RUNE_VERSION").or_else(|| env("CARGO_PKG_VERSION")).unwrap_or_default();
+    println!("cargo:rerun-if-changed=../../../../arc/version.txt");
+    let version = include_str!("../../../../arc/version.txt").trim_ascii();
+    let numeric_version = version.strip_prefix('f').expect("ARC version must start with f");
     let dir = std::path::PathBuf::from(env("CARGO_MANIFEST_DIR").unwrap_or_default());
     let icon = dir.join(if env("OPENCODE_RUNE_BUILD_CHANNEL").as_deref() == Some("stable") { "assets/icon-prod/icon.ico" } else { "assets/icon-dev/icon.ico" });
     let manifest = dir.join("assets/windows/app.manifest");
-    let resources = win_install::resources::Resources::new(&icon, &manifest, win_install::EXE, &version).names(&title, &title, win_install::PUBLISHER);
+    let resources = win_install::resources::Resources::new(&icon, &manifest, win_install::EXE, numeric_version)
+        .names(&title, &title, "Nothing Software");
     if let Err(e) = win_install::resources::embed(&resources) {
         panic!("{e}");
     }
