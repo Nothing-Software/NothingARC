@@ -104,7 +104,10 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     if chrome.narrow {
         let items = crate::plugin_host::titlebar_items(s, p);
         let trigger = narrow_tabs_trigger(s, p);
-        let mut built = bar.trailing_padding(if items.is_some() { 8.0 } else { 8.0 + 6.0 }).tabs(trigger);
+        let mut built = bar
+            .leading(super::accounts::title_button(s, p, false))
+            .trailing_padding(if items.is_some() { 8.0 } else { 8.0 + 6.0 })
+            .tabs(trigger);
         if let Some(items) = items {
             built = built.trailing(items);
         }
@@ -136,7 +139,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         } else {
             toggle_button(s, p, false, false)
         };
-        let mut built = bar.leading(toggle);
+        let mut built = bar.leading(toggle).leading(super::accounts::title_button(s, p, true));
         if let Some(items) = crate::plugin_host::titlebar_items(s, p) {
             let items = match ui_direction() {
                 rune::Direction::Rtl => items.ml(12.0),
@@ -181,7 +184,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         (w.is_finite() && w >= 0.0 && w < fits).then(|| if w >= STRIP_BUCKET_PT { (w / STRIP_BUCKET_PT).floor() * STRIP_BUCKET_PT } else { 0.0 })
     }).flatten();
     let strip = super::tab_strip::tab_strip_filtered(s, p, STRIP, TabOrientation::Horizontal, viewport, Some(new_button(p)), &visible_indices, sections);
-    let bar = bar.leading(nav);
+    let bar = bar.leading(nav).leading(super::accounts::title_button(s, p, true));
     let mut bar = match pinned_bar {
         Some(pins) => bar.leading(pins.no_window_drag()),
         None => bar,

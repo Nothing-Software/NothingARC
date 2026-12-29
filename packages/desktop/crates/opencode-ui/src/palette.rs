@@ -127,6 +127,15 @@ pub struct Pal {
 }
 
 impl Pal {
+    /// Account selection and usage indicators use ARC's warm accent in the default dark theme.
+    pub fn account_usage_accent(&self) -> Color {
+        if self.dark && self.theme == 0 && !self.forced {
+            hex_or("#efbb86", self.accent)
+        } else {
+            self.accent
+        }
+    }
+
     /// `box-shadow: 0 0 0 0.5px c`, the hairline of Desktop's elevations: just outside the box,
     /// at its fractional width, as Chromium draws a box-shadow. A `border` snaps to whole device
     /// pixels instead, as a CSS border does.

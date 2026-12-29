@@ -423,6 +423,7 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
             })
         })
         .children(crate::plugin_host::sidebar_items(s, p))
+        .child(super::accounts::profile_button(p))
 }
 
 /// Plugin `sidebar.section` slots, placed below the navigation actions and above `NAV_GAP` in
