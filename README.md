@@ -1,3 +1,9 @@
+# Nothing ARC
+
+ARC is an independent Rust/Rune desktop fork maintained by Nothing Software. It is not affiliated with OpenCode or Anomaly Innovations. See the [ARC build and maintenance guide](arc/README.md) and the [original MIT license](LICENSE).
+
+## Upstream OpenCode
+
 <p align="center">
   <a href="https://opencode.ai">
     <picture>
