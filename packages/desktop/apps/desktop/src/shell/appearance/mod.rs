@@ -429,7 +429,7 @@ pub(crate) fn intern_families(settings: &Settings) -> (&'static str, &'static st
     (intern_family(sans, &UI_FONTS), intern_family(mono, &CODE_FONTS))
 }
 
-/// The native window color scheme a window opens with: saved settings (or the default `System`
+/// The native window color scheme a window opens with: saved settings (or the default `Dark`
 /// for fixture, demo, and non-live headless runs), with `--scheme` applied as [`apply_args`]
 /// applies it.
 pub fn launch_color_scheme() -> rune::ColorScheme {
