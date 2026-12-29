@@ -21,7 +21,6 @@ import { ProviderRefresh } from "./refresh.js"
 
 // First-time sign-in registers a user-owned client; OpenAI returns its issued client ID on the callback.
 const registrationClientID = "dynamic_agent_client"
-const agentName = "OpenCode"
 const issuer = "https://auth.openai.com"
 const tokenURL = `${issuer}/api/accounts/oauth/token`
 const revokeURL = `${issuer}/api/accounts/oauth/revoke`
@@ -491,7 +490,7 @@ function authorizeURL(
 ) {
   return `${issuer}/api/accounts/authorize?${new URLSearchParams({
     client_id: savedID ?? registrationClientID,
-    ...(savedID ? {} : { agent_name_hint: agentName }),
+    ...(savedID ? {} : { agent_name_hint: OauthCallbackPage.APP_NAME }),
     ext_agent_host_id: hostID,
     // Preselect the account being reconnected.
     ...(account?.email ? { login_hint: account.email } : {}),
