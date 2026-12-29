@@ -13,6 +13,7 @@ import { PluginHooks } from "../../plugin/hooks.js"
 import { Provider } from "../../provider.js"
 import { SessionSchema } from "../schema.js"
 import { SessionStore } from "../store.js"
+import { fixedAccount, TurnAccount } from "../arc-account.js"
 
 export class ModelNotSelectedError extends Schema.TaggedError<ModelNotSelectedError>()(
   "SessionRunnerModel.ModelNotSelectedError",
@@ -130,6 +131,13 @@ const layer = Layer.effect(
       select,
       resolve: Effect.fn("SessionRunnerModel.resolve")(function* (session, available, request) {
         const selected = yield* select(session, available)
+        const turnAccount = yield* TurnAccount
+        const fixed =
+          selected.info.providerID === "openai"
+            ? turnAccount === undefined
+              ? fixedAccount(session.metadata)
+              : (turnAccount ?? undefined)
+            : undefined
         const ref = Model.Ref.make({
           providerID: selected.info.providerID,
           id: selected.info.id,
@@ -142,9 +150,9 @@ const layer = Layer.effect(
           model: ref,
         })).model
         if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
-          return yield* resolver.resolveModel(selected.info, selected.variant)
+          return yield* resolver.resolveModel(selected.info, selected.variant, fixed)
         // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
-        const resolved = model.providerID === ref.providerID ? yield* resolver.resolve(model) : undefined
+        const resolved = model.providerID === ref.providerID ? yield* resolver.resolve(model, fixed) : undefined
         if (resolved) return resolved
         return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
       }),

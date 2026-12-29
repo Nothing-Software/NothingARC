@@ -11,6 +11,7 @@ import { Bus } from "../bus.js"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { Model } from "@opencode/schema/model"
 import { SessionCwdStore } from "./cwd-store.js"
+import { preserveAccount } from "./arc-account.js"
 import { SessionSide } from "./side.js"
 import { SessionEvent } from "./event.js"
 import { SessionMessage } from "./message.js"
@@ -1118,7 +1119,10 @@ function projectSession(
         const cwd = SessionCwdStore.readStored(row?.metadata).cwd
         const side = SessionSide.readStored(row?.metadata).side
         yield* setSession(db, event.data.sessionID, {
-          metadata: SessionSide.writeStored(SessionCwdStore.writeStored(event.data.metadata, cwd), side),
+          metadata: SessionSide.writeStored(
+            SessionCwdStore.writeStored(preserveAccount(event.data.metadata, row?.metadata), cwd),
+            side,
+          ),
           time_updated: event.created,
         })
       })

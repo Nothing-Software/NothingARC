@@ -23,7 +23,7 @@ const makeRequest = Effect.fn(function* () {
           body: body === undefined ? undefined : JSON.stringify(body),
         }),
       )
-      expect(response.status).toBe(method === "PATCH" ? 204 : 200)
+      expect(response.status).toBe(method === "PATCH" || method === "PUT" ? 204 : 200)
       return response.status === 204 ? undefined : response.json()
     })
 })
@@ -38,6 +38,58 @@ it.live("updates session metadata through PATCH", () =>
     const updated = Schema.decodeUnknownSync(SessionResponse)(yield* request(`/api/session/${created.data.id}`, "GET"))
 
     expect(updated.data.metadata).toEqual({ source: "patch" })
+  }).pipe(Effect.scoped),
+)
+
+it.live("keeps ARC account choices separate across chats and ordinary metadata updates", () =>
+  Effect.gen(function* () {
+    const request = yield* makeRequest()
+    // Keep an unrelated API key primary so no test OAuth token is used for model discovery.
+    yield* request("/api/credential", "POST", {
+      integrationID: "openai",
+      label: "Fixture primary",
+      value: { type: "key", key: "fixture" },
+    })
+    const accounts = yield* Effect.forEach(
+      Array.from({ length: 10 }, (_, index) => index),
+      (index) =>
+        request("/api/credential", "POST", {
+          integrationID: "openai",
+          label: `Fixture account ${index}`,
+          activate: false,
+          value: {
+            type: "oauth",
+            methodID: "chatgpt-token-sharing",
+            access: "fixture",
+            refresh: "fixture",
+            expires: 0,
+          },
+        }).pipe(Effect.map(Schema.decodeUnknownSync(Schema.Struct({ data: Schema.Struct({ id: Schema.String }) })))),
+    )
+    const chats = yield* Effect.forEach(["First", "Second"], (title) =>
+      request("/api/session", "POST", { title, metadata: { source: "create" } }).pipe(
+        Effect.map(Schema.decodeUnknownSync(SessionResponse)),
+      ),
+    )
+    const path = (index: number) => `/api/session/${chats[index].data.id}`
+    const accountAt = (index: number) => accounts[index].data.id
+    const get = (index: number) =>
+      request(path(index), "GET").pipe(
+        Effect.map((body) => Schema.decodeUnknownSync(SessionResponse)(body).data.metadata),
+      )
+    yield* Effect.all(
+      [
+        request(`${path(0)}/arc-account`, "PUT", { accountID: accountAt(0) }),
+        request(`${path(1)}/arc-account`, "PUT", { accountID: accountAt(9) }),
+      ],
+      { concurrency: "unbounded" },
+    )
+    yield* request(path(0), "PATCH", { metadata: { source: "patch" } })
+    expect(yield* get(0)).toEqual({ source: "patch", "arc.fixedChatGPTAccount": accountAt(0) })
+    expect(yield* get(1)).toEqual({ source: "create", "arc.fixedChatGPTAccount": accountAt(9) })
+    yield* request(`${path(0)}/arc-account`, "PUT", { accountID: null })
+    expect(yield* get(0)).toEqual({ source: "patch" })
+    expect(yield* get(1)).toEqual({ source: "create", "arc.fixedChatGPTAccount": accountAt(9) })
   }).pipe(Effect.scoped),
 )
 

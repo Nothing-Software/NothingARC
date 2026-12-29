@@ -1075,6 +1075,7 @@ export type ConnectionCredentialInfo = {
   id: CredentialID
   label: string
   method: "key" | "oauth" | "external"
+  methodID?: string
   status?: ConnectionStatus
   experimental?: { identity?: string }
 }
@@ -4076,6 +4077,7 @@ export type SessionCreateInput = {
   readonly title?: string | null | undefined
   readonly agent?: string | null | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
+  readonly arcPinPrimaryChatGPT?: boolean | undefined
   readonly location?: { readonly directory: string } | null | undefined
   readonly metadata?: { readonly [x: string]: JsonValue } | null | undefined
   readonly permissions?:
@@ -4122,6 +4124,10 @@ export type SessionUpdateInput = {
 }
 
 export type SessionUpdateOutput = void
+
+export type SessionArcAccountInput = { readonly sessionID: string; readonly accountID: string | null }
+
+export type SessionArcAccountOutput = void
 
 export type SessionMoveInput = {
   readonly sessionID: string

@@ -831,6 +831,7 @@ pub struct SessionCreateInput {
     pub title: Option<Option<String>>,
     pub agent: Option<Option<AgentID>>,
     pub model: Option<Option<ModelRef>>,
+    pub arc_pin_primary_chat_gpt: Option<bool>,
     pub location: Option<Option<LocationPublicRef>>,
     pub metadata: Option<Option<SessionMetadata>>,
     pub permissions: Option<Option<PermissionRuleset>>,
@@ -894,6 +895,15 @@ pub struct SessionUpdateInput {
     pub metadata: Option<SessionMetadata>,
     pub permissions: Option<PermissionRuleset>,
     pub archived: Option<bool>,
+}
+
+string_type!(CredentialID, "`Credential.ID`");
+
+/// Input of `Client::session_arc_account`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SessionArcAccountInput {
+    pub session_id: SessionID,
+    pub account_id: Option<CredentialID>,
 }
 
 literal_enum! {
@@ -1370,8 +1380,6 @@ pub struct SessionMessageAssistantTime {
     #[serde(default, serialize_with = "crate::ser::option_number", skip_serializing_if = "Option::is_none")]
     pub completed: Option<f64>,
 }
-
-string_type!(CredentialID, "`Credential.ID`");
 
 /// `Session.Message.Native`
 pub type SessionMessageNative = IndexMap<String, serde_json::Value>;
@@ -7247,6 +7255,8 @@ pub struct ConnectionCredentialInfo {
     pub id: CredentialID,
     pub label: String,
     pub method: ConnectionCredentialInfoMethod,
+    #[serde(rename = "methodID", default, skip_serializing_if = "Option::is_none")]
+    pub method_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<ConnectionStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

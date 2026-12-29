@@ -156,6 +156,9 @@ pub fn session_create(input: &SessionCreateInput) -> Call<SessionCreateOutput> {
     if let Some(value) = &input.model {
         call.field("model", value);
     }
+    if let Some(value) = &input.arc_pin_primary_chat_gpt {
+        call.field("arcPinPrimaryChatGPT", value);
+    }
     if let Some(value) = &input.location {
         call.field("location", value);
     }
@@ -233,6 +236,15 @@ pub fn session_update(input: &SessionUpdateInput) -> Call<()> {
     if let Some(value) = &input.archived {
         call.field("archived", value);
     }
+    call
+}
+
+/// `PUT /api/session/:sessionID/arc-account` (`arcAccount`)
+pub fn session_arc_account(input: &SessionArcAccountInput) -> Call<()> {
+    let mut call = Call::new("PUT", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/session/{}/arc-account", call.param(&input.session_id));
+    call.object();
+    call.field("accountID", &input.account_id);
     call
 }
 
@@ -2650,6 +2662,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 title: field(input, "title")?,
                 agent: field(input, "agent")?,
                 model: field(input, "model")?,
+                arc_pin_primary_chat_gpt: field(input, "arcPinPrimaryChatGPT")?,
                 location: field(input, "location")?,
                 metadata: field(input, "metadata")?,
                 permissions: field(input, "permissions")?,
@@ -2691,6 +2704,13 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 metadata: field(input, "metadata")?,
                 permissions: field(input, "permissions")?,
                 archived: field(input, "archived")?,
+            })
+            .cast())
+        })()),
+        "session.arcAccount" => Some((|| {
+            Ok(session_arc_account(&SessionArcAccountInput {
+                session_id: field(input, "sessionID")?,
+                account_id: field(input, "accountID")?,
             })
             .cast())
         })()),

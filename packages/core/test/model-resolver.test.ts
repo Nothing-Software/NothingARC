@@ -536,12 +536,15 @@ describe("ModelResolver", () => {
         experimental: { identity: "acme" },
         ...fields,
       })
-    const integrations = (active: Integration.Interface["connection"]["active"] = unused) =>
+    const integrations = (
+      active: Integration.Interface["connection"]["active"] = unused,
+      resolve: Integration.Interface["connection"]["resolve"] = unused,
+    ) =>
       Layer.mock(Integration.Service, {
         revision: () => 0,
         connection: {
           active,
-          resolve: unused,
+          resolve,
           key: unused,
           external: unused,
           activate: unused,
@@ -581,6 +584,51 @@ describe("ModelResolver", () => {
           ),
         ),
       )
+    it.effect("routes parallel fixed ChatGPT turns by account without using the primary credential", () => {
+      const selected = model("@opencode/ai/providers/openai", {
+        providerID: Provider.ID.openai,
+        settings: { baseURL: "https://api.openai.com/v1" },
+      })
+      const accounts = ["first", "second"].map((id) => Credential.ID.make(id))
+      const layer = resolverLayer({
+        provider: acmeProvider({ id: Provider.ID.openai, experimental: undefined }),
+        identities: identities(unused),
+        integrations: integrations(unused, (connection, expected) => {
+          expect(expected).toEqual({
+            integrationID: Integration.ID.make("openai"),
+            methodID: Integration.MethodID.make("chatgpt-token-sharing"),
+          })
+          if (connection.type !== "credential" || !accounts.includes(connection.id)) return Effect.undefined
+          return Effect.succeed(
+            Credential.OAuth.make({
+              type: "oauth",
+              methodID: Integration.MethodID.make("chatgpt-token-sharing"),
+              access: `test-token-${connection.id}`,
+              refresh: "fixture",
+              expires: 0,
+            }),
+          )
+        }),
+      })
+      return Effect.gen(function* () {
+        const resolver = yield* ModelResolver.Service
+        yield* Effect.forEach(
+          accounts,
+          (account) =>
+            Effect.gen(function* () {
+              const resolved = yield* resolver.resolveModel(selected, undefined, account)
+              expect(resolved.credentialID).toBe(account)
+              expect((yield* sent(resolved.model)).headers.authorization).toBe(`Bearer test-token-${account}`)
+            }),
+          { concurrency: "unbounded" },
+        )
+        const missing = yield* Effect.flip(resolver.resolveModel(selected, undefined, Credential.ID.make("missing")))
+        expect(missing).toBeInstanceOf(Integration.AuthorizationError)
+        const custom = { ...selected, settings: { baseURL: "https://example.test/v1" } }
+        const refused = yield* Effect.flip(resolver.resolveModel(custom, undefined, accounts[0]))
+        expect(refused).toBeInstanceOf(Integration.AuthorizationError)
+      }).pipe(Effect.provide(layer))
+    })
     const packages = [
       "@opencode/ai/providers/openai-compatible",
       "@opencode/ai/providers/anthropic",

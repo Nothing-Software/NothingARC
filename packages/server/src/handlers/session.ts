@@ -1,4 +1,12 @@
 import { FileSystem } from "@opencode/core/filesystem"
+import { Credential } from "@opencode/core/credential"
+import { Database } from "@opencode/core/database/database"
+import { Integration } from "@opencode/core/integration"
+import {
+  isChatGPTAccount,
+  metadataKey as arcAccountKey,
+  write as writeArcAccount,
+} from "@opencode/core/session/arc-account"
 import { Instance } from "@opencode/core/instance/service"
 import { Session } from "@opencode/core/session"
 import { SessionAsset } from "@opencode/core/session/asset"
@@ -147,6 +155,20 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.create",
         Effect.fnUntraced(function* (ctx) {
+          let metadata = ctx.payload.metadata
+          if (metadata && Object.hasOwn(metadata, arcAccountKey)) {
+            const { [arcAccountKey]: _, ...clean } = metadata
+            metadata = clean
+          }
+          if (
+            ctx.payload.arcPinPrimaryChatGPT &&
+            ctx.payload.parentID === undefined &&
+            ctx.payload.model?.providerID === "openai"
+          ) {
+            const credentials = yield* Credential.Service
+            const primary = (yield* credentials.list(Integration.ID.make("openai"))).at(-1)
+            if (isChatGPTAccount(primary)) metadata = { ...metadata, [arcAccountKey]: primary.id }
+          }
           return {
             data: yield* session
               .create({
@@ -154,7 +176,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 title: ctx.payload.title,
                 agent: ctx.payload.agent,
                 model: ctx.payload.model,
-                metadata: ctx.payload.metadata,
+                metadata,
                 permissions: ctx.payload.permissions,
                 ...(ctx.payload.parentID === undefined
                   ? { location: ctx.payload.location ?? { directory: AbsolutePath.make(process.cwd()) } }
@@ -356,6 +378,23 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
             yield* (ctx.payload.archived ? session.archive : session.unarchive)(ctx.params.sessionID).pipe(
               Effect.catchTag("Session.NotFoundError", missingSession),
             )
+          return HttpApiSchema.NoContent.make()
+        }),
+      )
+      .handle(
+        "session.arcAccount",
+        Effect.fnUntraced(function* (ctx) {
+          const info = yield* requireSession(ctx.params.sessionID)
+          const account = ctx.payload.accountID
+          if (account !== null) {
+            const credentials = yield* Credential.Service
+            if (!isChatGPTAccount(yield* credentials.get(account)))
+              return yield* new InvalidRequestError({
+                field: "accountID",
+                message: "Choose an account connected with Sign in with ChatGPT.",
+              })
+          }
+          yield* writeArcAccount((yield* Database.Service).db, info.id, account)
           return HttpApiSchema.NoContent.make()
         }),
       )

@@ -1668,6 +1668,7 @@ declare module "opencode:plugin" {
     id: CredentialID
     label: string
     method: "key" | "oauth" | "external"
+    methodID?: string
     status?: ConnectionStatus
     experimental?: {
       identity?: string
@@ -5899,6 +5900,10 @@ declare module "opencode:plugin" {
     }
     session: {
       active: (input?: {}) => Promise<Record<string, unknown>>
+      arcAccount: (input: {
+        sessionID: string
+        accountID: CredentialID | null
+      }) => Promise<void>
       background: (input: {
         sessionID: string
       }) => Promise<void>
@@ -5925,6 +5930,7 @@ declare module "opencode:plugin" {
         title?: string | null
         agent?: AgentID | null
         model?: ModelRef | null
+        arcPinPrimaryChatGPT?: boolean
         location?: LocationPublicRef | null
         metadata?: SessionMetadata | null
         permissions?: PermissionRuleset | null

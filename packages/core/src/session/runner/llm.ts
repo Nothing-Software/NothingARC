@@ -43,6 +43,7 @@ import { ToolOutput } from "../../tool-output.js"
 import { Plugin } from "../../plugin.js"
 import { PluginHooks } from "../../plugin/hooks.js"
 import { SessionSide } from "../side.js"
+import { fixedAccount, TurnAccount } from "../arc-account.js"
 
 const MAX_MEDIA_RECOVERIES = 4
 
@@ -102,6 +103,7 @@ const layer = Layer.effect(
       const sessionID = input.sessionID
       const promotable = input.promotable ?? "input"
       let at: Position = input.at ?? { _tag: "Fresh", forced: false }
+      let arcTurnAccount = at._tag === "Continue" ? (at.arcAccount ?? null) : null
       // The step allowance. `at` carries it for a handoff: a mid-turn reset to step 1 always runs
       // that step, which records the next position, before the next handoff can happen.
       let step = at._tag === "Continue" ? at.step : 1
@@ -167,10 +169,12 @@ const layer = Layer.effect(
                   Effect.gen(function* () {
                     yield* plugins.awaitActivation
                     const selected = yield* context.select(sessionID)
-                    const model = yield* context.resolveModel(selected.session, {
-                      kind: "compaction",
-                      agent: selected.agent.id,
-                    })
+                    const model = yield* context
+                      .resolveModel(selected.session, {
+                        kind: "compaction",
+                        agent: selected.agent.id,
+                      })
+                      .pipe(Effect.provideService(TurnAccount, at._tag === "Continue" ? arcTurnAccount : undefined))
                     // Preview updates without admitting them after the already-delivered compaction marker.
                     const history = yield* SessionHistory.preview(db, sessionID, selected.instructions, model)
                     const result = yield* compaction.compact({
@@ -243,13 +247,20 @@ const layer = Layer.effect(
                   // A control admitted during context preparation owns this boundary.
                   if (promoted === undefined) return undefined
                   // Resolves the primary model first, so an unavailable model fails before any title request.
-                  const loaded = yield* loadContext(selected)
+                  const arcAccount =
+                    at._tag === "Continue" ? arcTurnAccount : (fixedAccount(selected.session.metadata) ?? null)
+                  const loaded = yield* loadContext(selected).pipe(Effect.provideService(TurnAccount, arcAccount))
                   if (promoted > 0 && !selected.session.parentID && SessionTitle.isUntitled(selected.session))
-                    yield* FiberMap.run(titles, sessionID, title.generate(sessionID), {
-                      onlyIfMissing: true,
-                    })
+                    yield* FiberMap.run(
+                      titles,
+                      sessionID,
+                      title.generate(sessionID).pipe(Effect.provideService(TurnAccount, arcAccount)),
+                      {
+                        onlyIfMissing: true,
+                      },
+                    )
                   if (promoted > 0) step = 1
-                  return { _tag: "Ready" as const, context: loaded }
+                  return { _tag: "Ready" as const, context: loaded, arcAccount }
                 }),
               )
               if (ready) return ready
@@ -262,9 +273,14 @@ const layer = Layer.effect(
         const next = yield* advanceToStep()
         if (next._tag !== "Ready") return next
         hooked = false
-        const continuing = yield* runStep(next.context, step, input.interruption, input.stopReason)
+        const continuing = yield* runStep(next.context, step, input.interruption, input.stopReason).pipe(
+          Effect.provideService(TurnAccount, next.arcAccount),
+        )
+        arcTurnAccount = next.arcAccount
         step++
-        at = continuing ? { _tag: "Continue", step } : { _tag: "BetweenTurns" }
+        at = continuing
+          ? { _tag: "Continue", step, ...(arcTurnAccount === null ? {} : { arcAccount: arcTurnAccount }) }
+          : { _tag: "BetweenTurns" }
         entering = false
       }
     })

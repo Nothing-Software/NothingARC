@@ -17,6 +17,7 @@ import { Provider } from "./provider.js"
 import { acceptsLiteLLMToken, isLiteLLMProvider } from "./oauth/litellm.js"
 import { foreignConnectionKeys, inheritedSettings, transcriptionEntrypoints } from "./model/inherit.js"
 import { ProviderPackages } from "./provider-packages.js"
+import { sharingEndpoint, sharingMethod } from "./session/arc-account.js"
 
 export class VariantUnavailableError extends Schema.TaggedError<VariantUnavailableError>()(
   "SessionRunnerModel.VariantUnavailableError",
@@ -147,10 +148,10 @@ export type MediaError =
   | Integration.AuthorizationError
 
 export interface Interface {
-  readonly resolve: (requested?: Ref) => Effect.Effect<Resolved | undefined, Error>
+  readonly resolve: (requested?: Ref, fixed?: Credential.ID) => Effect.Effect<Resolved | undefined, Error>
   /** The model used when nothing is selected: the configured default, or the first available text model. */
   readonly fallback: () => Effect.Effect<Info | undefined>
-  readonly resolveModel: (model: Info, variant?: VariantID) => Effect.Effect<Resolved, Error>
+  readonly resolveModel: (model: Info, variant?: VariantID, fixed?: Credential.ID) => Effect.Effect<Resolved, Error>
   /** An enabled image model by ref, or undefined when no image model has that ref. */
   readonly resolveImage: (ref: Ref) => Effect.Effect<AIModel<"image"> | undefined, MediaError>
   /** An enabled video model by ref, or undefined when no video model has that ref. */
@@ -604,7 +605,15 @@ export const layer = Layer.effect(
       loadPackage: (specifier) => Provider.loadPackage(specifier, npm),
       loadAISDK: (model) => aisdk.model(model),
     }
-    const prepare = Effect.fn("ModelResolver.prepare")(function* (selected: Info, variant?: VariantID) {
+    const unavailableAccount = () =>
+      new Integration.AuthorizationError({
+        cause: new Error("The fixed ChatGPT account is unavailable. Reconnect it or change the chat's account."),
+      })
+    const prepare = Effect.fn("ModelResolver.prepare")(function* (
+      selected: Info,
+      variant?: VariantID,
+      fixed?: Credential.ID,
+    ) {
       const provider = yield* providers.get(selected.providerID)
       // Read on every resolve, not when config loads, so each request carries the identity's current token.
       const authorized = <A>(effect: Effect.Effect<A, Identity.Error>) =>
@@ -612,15 +621,34 @@ export const layer = Layer.effect(
       // Only an identity the provider names explicitly is used; one it doesn't define fails rather than falling back.
       const named = provider?.experimental?.identity
       const token = named === undefined ? undefined : yield* authorized(identities.token(named))
+      const integrationID = provider?.integrationID ?? Integration.ID.make(selected.providerID)
+      if (
+        fixed !== undefined &&
+        (token !== undefined || integrationID !== "openai" || selected.providerID !== "openai")
+      )
+        return yield* unavailableAccount()
       const connection =
-        token === undefined
-          ? yield* integrations.connection.active(provider?.integrationID ?? Integration.ID.make(selected.providerID))
-          : undefined
-      const credential = connection ? yield* integrations.connection.resolve(connection) : undefined
+        fixed !== undefined
+          ? { type: "credential" as const, id: fixed, label: "", method: "oauth" as const }
+          : token === undefined
+            ? yield* integrations.connection.active(integrationID)
+            : undefined
+      const credential = connection
+        ? yield* integrations.connection.resolve(
+            connection,
+            fixed === undefined ? undefined : { integrationID, methodID: Integration.MethodID.make(sharingMethod) },
+          )
+        : undefined
+      if (fixed !== undefined && (credential?.type !== "oauth" || credential.methodID !== sharingMethod))
+        return yield* unavailableAccount()
       const selectedVariant = yield* withVariant(selected, variant)
       const headers = yield* authorized(identities.headers(selectedVariant.headers))
       const defaults = inheritedSettings(provider, selectedVariant.package)
       const settings = Provider.mergeOverlay(defaults, Provider.modelSettings(selectedVariant.settings))
+      if (fixed !== undefined && (settings?.baseURL !== sharingEndpoint || Provider.isAISDK(selectedVariant.package)))
+        return yield* new Integration.AuthorizationError({
+          cause: new Error("A fixed account requires the official Sign in with ChatGPT provider configuration."),
+        })
       // A foreign endpoint can still use the provider's AWS region in its URL.
       if (
         typeof provider?.settings?.region === "string" &&
@@ -665,14 +693,20 @@ export const layer = Layer.effect(
         runtimeInfo,
       }
     })
-    const load = Effect.fn("ModelResolver.resolveModel")(function* (selected: Info, variant?: VariantID) {
-      const { provider, credential, credentialID, runtimeInfo } = yield* prepare(selected, variant)
+    const load = Effect.fn("ModelResolver.resolveModel")(function* (
+      selected: Info,
+      variant?: VariantID,
+      fixed?: Credential.ID,
+    ) {
+      const { provider, credential, credentialID, runtimeInfo } = yield* prepare(selected, variant, fixed)
       // AI SDK packages read their own environment, so they keep their settings.
       const built = yield* fromCatalogModel(
         Provider.isAISDK(runtimeInfo.package) ? runtimeInfo : withKeylessAuth(provider, credential, runtimeInfo),
         credential,
         dependencies,
       )
+      if (fixed !== undefined && built.api.baseURL?.replace(/\/$/, "") !== sharingEndpoint)
+        return yield* unavailableAccount()
       const toolUpdates = flags !== undefined && (yield* flags.enabled("tool_updates"))
       const model = toolUpdates ? built : withoutToolUpdates(built)
       return {
@@ -717,10 +751,10 @@ export const layer = Layer.effect(
       return (yield* models.available()).find((model) => hasPackage(model) && Model.supportsText(model))
     })
     return Service.of({
-      resolve: Effect.fn("ModelResolver.resolve")(function* (requested) {
+      resolve: Effect.fn("ModelResolver.resolve")(function* (requested, fixed) {
         const selected = requested ? yield* models.get(requested.providerID, requested.id) : yield* fallback()
         if (!selected) return undefined
-        return yield* load(selected, requested?.variant)
+        return yield* load(selected, requested?.variant, fixed)
       }),
       fallback,
       resolveModel: load,

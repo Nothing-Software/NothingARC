@@ -41,6 +41,8 @@ import type {
   SessionSwitchModelOutput,
   SessionUpdateInput,
   SessionUpdateOutput,
+  SessionArcAccountInput,
+  SessionArcAccountOutput,
   SessionMoveInput,
   SessionMoveOutput,
   SessionPromptInput,
@@ -537,6 +539,7 @@ const EndpointSessionCreate = (raw: RawClient["server.session"]) => (input?: Ses
         title: input?.["title"],
         agent: input?.["agent"],
         model: input?.["model"],
+        arcPinPrimaryChatGPT: input?.["arcPinPrimaryChatGPT"],
         location: input?.["location"],
         metadata: input?.["metadata"],
         permissions: input?.["permissions"],
@@ -600,6 +603,14 @@ const EndpointSessionUpdate = (raw: RawClient["server.session"]) => (input: Sess
         permissions: input["permissions"],
         archived: input["archived"],
       },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointSessionArcAccount = (raw: RawClient["server.session"]) => (input: SessionArcAccountInput) =>
+  preserveEffect<SessionArcAccountOutput>()(
+    raw["session.arcAccount"]({
+      params: { sessionID: input["sessionID"] },
+      payload: { accountID: input["accountID"] },
     }).pipe(Effect.mapError(mapClientError)),
   )
 
@@ -845,6 +856,7 @@ const adaptGroupSession = (raw: RawClient["server.session"]) => ({
   switchAgent: EndpointSessionSwitchAgent(raw),
   switchModel: EndpointSessionSwitchModel(raw),
   update: EndpointSessionUpdate(raw),
+  arcAccount: EndpointSessionArcAccount(raw),
   move: EndpointSessionMove(raw),
   prompt: EndpointSessionPrompt(raw),
   command: EndpointSessionCommand(raw),

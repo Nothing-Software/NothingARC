@@ -38,6 +38,7 @@ import { Model } from "@opencode/schema/model"
 import { Permission } from "@opencode/schema/permission"
 import { Location } from "@opencode/schema/location"
 import { SessionEvent } from "@opencode/schema/session-event"
+import { Credential } from "@opencode/schema/credential"
 import { EventLog } from "@opencode/schema/event-log"
 import { FileDiff } from "@opencode/schema/file-diff"
 import { Form } from "@opencode/schema/form"
@@ -205,6 +206,9 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           title: Schema.String.pipe(Schema.optional),
           agent: Agent.ID.pipe(Schema.optional),
           model: Model.Ref.pipe(Schema.optional),
+          arcPinPrimaryChatGPT: optional(Schema.Boolean).annotate({
+            description: "For a new ARC ChatGPT session, pin the current primary ChatGPT sign-in.",
+          }),
           location: Location.PublicRef.pipe(Schema.optional).annotate({
             description: "Defaults to the server's working directory. Ignored when parentID is set.",
           }),
@@ -416,6 +420,20 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           identifier: "session.update",
           summary: "Update session",
           description: "Update mutable session properties.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.put("session.arcAccount", "/api/session/:sessionID/arc-account", {
+        params: { sessionID: Session.ID },
+        payload: Schema.Struct({ accountID: Schema.NullOr(Credential.ID) }),
+        success: HttpApiSchema.NoContent,
+        error: [SessionNotFoundError, InvalidRequestError],
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "session.arcAccount",
+          summary: "Select ARC's fixed ChatGPT account",
+          description: "Set the account for the session's next turn. Null restores the provider default.",
         }),
       ),
     )

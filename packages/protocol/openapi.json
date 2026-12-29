@@ -1165,6 +1165,9 @@
                       }
                     ]
                   },
+                  "arcPinPrimaryChatGPT": {
+                    "type": "boolean"
+                  },
                   "location": {
                     "anyOf": [
                       {
@@ -2273,6 +2276,84 @@
                   }
                 },
                 "required": ["model"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/session/{sessionID}/arc-account": {
+      "put": {
+        "tags": ["session"],
+        "operationId": "session.arcAccount",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SessionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Set the account for the session's next turn. Null restores the provider default.",
+        "summary": "Select ARC's fixed ChatGPT account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "accountID": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/Credential.ID"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["accountID"],
                 "additionalProperties": false
               }
             }
@@ -22756,6 +22837,9 @@
           "method": {
             "type": "string",
             "enum": ["key", "oauth", "external"]
+          },
+          "methodID": {
+            "type": "string"
           },
           "status": {
             "$ref": "#/components/schemas/Connection.Status"

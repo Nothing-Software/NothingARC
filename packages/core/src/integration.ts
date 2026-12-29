@@ -206,6 +206,7 @@ export interface Interface extends State.Transformable<Editor> {
     /** Resolves a connection into credential material or an external credential-source reference. */
     readonly resolve: (
       connection: IntegrationConnection.Info,
+      expected?: { readonly integrationID: ID; readonly methodID: MethodID },
     ) => Effect.Effect<Credential.Value | undefined, AuthorizationError>
     /** Runs a key method and stores the resulting credential. */
     readonly key: (input: {
@@ -442,6 +443,7 @@ const layer = Layer.effect(
         id: item.id,
         label: item.label,
         method: item.value.type,
+        ...(item.value.type === "oauth" ? { methodID: item.value.methodID } : {}),
       })
       const connections: IntegrationConnection.Info[] = []
       for (const group of shared) {
@@ -827,13 +829,21 @@ const layer = Layer.effect(
           const saved = yield* savedFor(id, entry)
           return resolveConnections(entry, saved.own, saved.shared)[0]
         }),
-        resolve: Effect.fn("Integration.connection.resolve")(function* (connection) {
+        resolve: Effect.fn("Integration.connection.resolve")(function* (connection, expected) {
           if (connection.type === "env") {
+            if (expected !== undefined) return undefined
             const key = process.env[connection.name]
             return key ? Credential.Key.make({ type: "key", key }) : undefined
           }
           const credential = yield* credentials.get(connection.id)
           if (!credential) return undefined
+          if (
+            expected !== undefined &&
+            (credential.integrationID !== expected.integrationID ||
+              credential.value.type !== "oauth" ||
+              credential.value.methodID !== expected.methodID)
+          )
+            return undefined
           if (credential.value.type !== "oauth") return credential.value
           const refresh = implementationFor(credential.integrationID, credential.value.methodID)?.refresh
           if (!refresh || !Credential.expiring(credential.value, yield* Clock.currentTimeMillis))

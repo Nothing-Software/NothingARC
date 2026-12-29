@@ -34,6 +34,7 @@ import { Form } from "@opencode/core/form"
 import { Job } from "@opencode/core/job"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
+import { TurnAccount, write as writeArcAccount } from "@opencode/core/session/arc-account"
 import { Snapshot } from "@opencode/core/snapshot"
 import { StepFailedError } from "@opencode/core/session/error"
 import { SessionEvent } from "@opencode/core/session/event"
@@ -2811,6 +2812,27 @@ describe("SessionRunnerLLM", () => {
     expect(s.requests.map((request) => request.system.map((part) => part.text))).toEqual([
       [defaultSystem, fakeIdentity, "Initial context"],
     ])
+  })
+
+  scenario("applies a changed fixed ChatGPT account only on the next turn", function* (s) {
+    const first = Credential.ID.make("first")
+    const second = Credential.ID.make("second")
+    const sampled: unknown[] = []
+    yield* writeArcAccount(s.db, sessionID, first)
+    s.modelResolveHook = Effect.gen(function* () {
+      if (s.resolvedKinds.at(-1) !== "primary") return
+      sampled.push(yield* TurnAccount)
+      if (sampled.length === 1) yield* writeArcAccount(s.db, sessionID, second)
+    })
+    yield* s.llm.push(
+      TestLLM.toolCall("call-account", "echo", { text: "same turn" }),
+      TestLLM.text("Done", "same-turn"),
+      TestLLM.text("New answer", "next-turn"),
+    )
+    yield* s.runPrompt("First turn")
+    yield* s.runPrompt("Second turn")
+
+    expect(sampled).toEqual([first, first, second])
   })
 
   scenario("admits removed context as a chronological System message", function* (s) {
