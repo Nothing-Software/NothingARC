@@ -269,3 +269,5 @@ pub fn bytes(n: u64) -> String {
     let category = if shown.fract() == 0.0 { plural_category(shown as u64) } else { PluralCategory::Other };
     render(I18N.plural_form(units[index], category), &[("value", &decimal(value, tenths as u8))])
 }
+mod brand_copy;
+pub use brand_copy::arc_copy;

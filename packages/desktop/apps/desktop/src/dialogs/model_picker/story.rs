@@ -66,7 +66,7 @@ fn open(s: &mut App, _: &mut Play<App>) {
     s.composer_ext.pickers.load_live(&models, &serde_json::json!([{"id": "build"}]));
     // What the group headers say: `/api/provider`'s names, not the ids `/api/model` gives.
     s.composer_ext.pickers.load_providers(&serde_json::json!([
-        { "id": "opencode", "name": "Anomaly / OpenCode" },
+        { "id": "opencode", "name": "Anomaly / Anomaly" },
         { "id": "github-copilot", "name": "GitHub Copilot" },
         { "id": "openai", "name": "OpenAI" },
         { "id": "console-openai-test", "name": "Anomaly / RITB" },
@@ -143,8 +143,8 @@ fn seed_free_group_catalog(s: &mut App) {
         paid("gemini", "console-google", "Gemini 3.1 Pro"),
     ]);
     let providers = serde_json::json!([
-        { "id": "opencode-go", "name": "NVIDIA / OpenCode Go", "integrationID": "opencode" },
-        { "id": "opencode", "name": "NVIDIA / OpenCode", "integrationID": "opencode" },
+        { "id": "opencode-go", "name": "NVIDIA / Anomaly Go", "integrationID": "opencode" },
+        { "id": "opencode", "name": "NVIDIA / Anomaly", "integrationID": "opencode" },
         { "id": "anthropic", "name": "Anthropic", "integrationID": "anthropic" },
         { "id": "console-google", "name": "NVIDIA / Google", "integrationID": "opencode" },
     ]);
@@ -156,15 +156,15 @@ fn seed_free_group_catalog(s: &mut App) {
         vec![
             Integration {
                 id: "opencode".into(),
-                name: "OpenCode".into(),
+                name: "Anomaly".into(),
                 connections: vec![Connection { credential: true, id: "cred-nvidia".into(), label: "NVIDIA".into(), method: "oauth".into(), method_id: None, status: None, identity: None }],
                 ..Default::default()
             },
             Integration { id: "anthropic".into(), name: "Anthropic".into(), ..Default::default() },
         ],
         vec![
-            ProviderInfo { id: "opencode-go".into(), name: "NVIDIA / OpenCode Go".into(), integration: Some("opencode".into()) },
-            ProviderInfo { id: "opencode".into(), name: "NVIDIA / OpenCode".into(), integration: Some("opencode".into()) },
+            ProviderInfo { id: "opencode-go".into(), name: "NVIDIA / Anomaly Go".into(), integration: Some("opencode".into()) },
+            ProviderInfo { id: "opencode".into(), name: "NVIDIA / Anomaly".into(), integration: Some("opencode".into()) },
             ProviderInfo { id: "anthropic".into(), name: "Anthropic".into(), integration: Some("anthropic".into()) },
             ProviderInfo { id: "console-google".into(), name: "NVIDIA / Google".into(), integration: Some("opencode".into()) },
         ],
