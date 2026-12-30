@@ -14,6 +14,7 @@ use opencode_i18n::t;
 use super::super::narrow::{self, Agent};
 use super::super::*;
 use super::picker_trigger;
+use crate::pickers::Kind;
 
 /// Pre-resolved toolbar model/agent metadata shared across `trailing()`, `items()`,
 /// `fold_for_mic()`, and `items_inner()` within one composer build so `s.selection()`,

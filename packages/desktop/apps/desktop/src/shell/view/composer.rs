@@ -4,6 +4,7 @@ use rune::{KeyEvent, TextEdit, Transition};
 pub use session_view::composer::ComposerHost;
 
 use super::*;
+use crate::pickers::Kind;
 use opencode_i18n::t;
 
 mod dock;

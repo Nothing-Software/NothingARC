@@ -16,6 +16,7 @@ use crate::model::{self, Delivery, Pending, SessionInfo};
 use crate::wire_error::{WireError, WireKind};
 
 mod automations;
+mod arc_accounts;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod browser_rpc;
 mod downloads;
@@ -526,17 +527,6 @@ impl Server {
     /// `POST /session/:id/prompt`. Tests point this at a local mock, never the live server.
     pub async fn send_prompt(&self, session: &str, text: &str) -> Result<(), WireError> {
         self.write("POST", &format!("/api/session/{session}/prompt"), Some(serde_json::json!({ "text": text }))).await.map(|_| ())
-    }
-
-    /// Reads ARC's saved account choice without returning any credential contents.
-    pub async fn arc_fixed_account(&self, session: &str) -> Result<Option<String>, WireError> {
-        let value = self.get(&format!("/api/session/{}", encode_component(session))).await?;
-        Ok(value["data"]["metadata"]["arc.fixedChatGPTAccount"].as_str().map(str::to_owned))
-    }
-
-    pub async fn set_arc_fixed_account(&self, session: &str, account: Option<&str>) -> Result<(), WireError> {
-        let path = format!("/api/session/{}/arc-account", encode_component(session));
-        self.write("PUT", &path, Some(serde_json::json!({ "accountID": account }))).await.map(|_| ())
     }
 
     /// `POST /session/:id/prompt` with an id and files; returns the id the server gave the
