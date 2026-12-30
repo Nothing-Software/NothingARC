@@ -3,6 +3,7 @@
 use opencode_kernel::{
     AppOverlays, EscapeLayer, Feature, KernelBuilder, OverlayRegistration, Slot,
 };
+use opencode_ui::dialog::DialogSize;
 use opencode_ui::focus::FocusExt;
 use opencode_ui::style::CONTROL_RADIUS;
 use rune::{Align, Cx, El, Icon, Side, Tx, col, el, icon, row, spacer, text};
@@ -13,6 +14,7 @@ use crate::palette::Pal;
 use crate::view::{UI, UI_MED, UI_SMALL};
 
 mod live;
+mod quota;
 #[cfg(not(target_arch = "wasm32"))]
 mod session;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,7 +24,6 @@ const OVERLAY: &str = "arc.accounts";
 const TRIGGER: &str = "arc-accounts-trigger";
 const PROFILE: &str = "arc-accounts-profile";
 const CLOSE: &str = "arc-accounts-close";
-const WIDTH: f32 = 680.0;
 
 static GLYPH: Icon = Icon {
     name: "arc-accounts",
@@ -43,7 +44,7 @@ enum Panel {
 }
 
 enum Content {
-    Live,
+    Live(quota::State),
     Preview {
         selected: usize,
     },
@@ -85,6 +86,8 @@ impl Feature<App> for AccountsFeature {
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&PANEL);
+        #[cfg(not(target_arch = "wasm32"))]
+        builder.register_slot(&quota::LOGIN);
         builder.register_overlay(
             OverlayRegistration::new(OVERLAY)
                 .with_is_open(is_open)
@@ -104,6 +107,23 @@ fn is_open(s: &App) -> bool {
     matches!(s.kernel.slots.get(&PANEL), Panel::Open { .. })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn refresh_after_reply(s: &mut App) {
+    let Panel::Open {
+        content: Content::Live(quota::State::Ready { snapshot, .. }),
+        ..
+    } = s.kernel.slots.get(&PANEL)
+    else {
+        return;
+    };
+    if let Some(last) = snapshot.iter().map(|account| account.observed_at()).max()
+        && last > 0
+        && crate::wall_ms().saturating_sub(last) >= 15_000
+    {
+        quota::refresh(s);
+    }
+}
+
 fn toggle(s: &mut App, anchor: &'static str, tx: &mut Tx) {
     if is_open(s) {
         close(s, tx);
@@ -115,7 +135,7 @@ fn toggle(s: &mut App, anchor: &'static str, tx: &mut Tx) {
         if s.live() {
             s.sync_catalogs(None);
         }
-        Content::Live
+        Content::Live(quota::State::Unavailable)
     };
     step(
         s.kernel.slots.get_mut(&PANEL),
@@ -123,6 +143,8 @@ fn toggle(s: &mut App, anchor: &'static str, tx: &mut Tx) {
     );
     s.on_overlay_opened(OVERLAY, Some(anchor.to_owned()));
     tx.focus(CLOSE, tx.focus_visible());
+    #[cfg(not(target_arch = "wasm32"))]
+    quota::refresh(s);
 }
 
 fn close(s: &mut App, tx: &mut Tx) {
@@ -214,8 +236,8 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
         return Vec::new();
     };
     let p = crate::palette::pal(s.dark(cx));
-    let width = rune::memo::layout_with("window", |r| r[2]).unwrap_or(WIDTH + 16.0);
-    let width = (width - 16.0).clamp(196.0, WIDTH);
+    let window_width = rune::memo::layout_with("window", |r| r[2]).unwrap_or(f32::INFINITY);
+    let width = DialogSize::Large.width(window_width).max(196.0);
     let heading = copy("Accounts and usage", "Аккаунты и использование");
     let close_label = copy("Close accounts", "Закрыть панель аккаунтов");
     let header = row()
@@ -238,9 +260,13 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
                 .on_press(close),
         );
     let (subtitle, body) = match content {
-        Content::Live => (
+        Content::Live(usage) => (
             copy("Current local profile", "Текущий локальный профиль"),
-            live::list(s, &p, width),
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(live::list(s, &p, width))
+                .children(quota::view(s, &p, usage, width)),
         ),
         Content::Preview { selected } => (
             copy(
@@ -263,7 +289,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
         ),
     };
     let connect = action(&p, "arc-account-connect", "Continue with ChatGPT");
-    let connect = if matches!(content, Content::Live) && s.live() {
+    let connect = if matches!(content, Content::Live(_)) && s.live() {
         connect.on_press(|s: &mut App, tx: &mut Tx| {
             close(s, tx);
             s.open_connect(Some(live::OPENAI), true, tx);
@@ -281,7 +307,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
         s.open_settings_at(crate::settings::pages::Page::Providers);
     });
     let secondary = match content {
-        Content::Live
+        Content::Live(_)
             if live::integration(s)
                 .is_some_and(|entry| entry.connections.iter().any(live::is_account)) =>
         {
@@ -294,7 +320,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
                 crate::open_in::open_external(tx, "https://chatgpt.com/settings/usage");
             })
         }
-        Content::Live => providers,
+        Content::Live(_) => providers,
         Content::Preview { .. } => action(
             &p,
             "arc-account-limits",

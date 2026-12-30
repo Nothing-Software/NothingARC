@@ -81,7 +81,7 @@ fn account_row(p: &Pal, account: &Connection, primary: bool, width: f32) -> El {
     let note = if account.status.is_some() {
         copy("Sign in again", "Требуется повторный вход")
     } else {
-        copy("Remaining quota unavailable", "Остаток квоты недоступен")
+        copy("Connected", "Подключён")
     };
     let name = row()
         .gap(8.0)

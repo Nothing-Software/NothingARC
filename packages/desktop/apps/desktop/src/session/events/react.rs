@@ -358,6 +358,10 @@ impl App {
             crate::notifications::event(self, e, sid);
             crate::sounds::event(self, e, sid);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if ty == "session.execution.succeeded" {
+            crate::view::accounts::refresh_after_reply(self);
+        }
         crate::speech::event(self, ty, data, sid);
         if ty.starts_with("session.inbox.") && !sid.is_empty() {
             let landed = self.inbox_landed(ty, data, sid);

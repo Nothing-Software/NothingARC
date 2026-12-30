@@ -4,6 +4,8 @@ ARC is the desktop application developed by Nothing Software. It is an independe
 
 The [UI map and design specification](design.md) describe how the Nothing Software design language maps onto Rune.
 
+The E3 brand pack supplies the ARC mark and platform icons. ARC uses its own product name in Rune's interface. Built-in Anomaly model services remain separate providers, and their connection identifiers are unchanged.
+
 ## Windows source build
 
 Install Git, Rustup, and Visual Studio with the C++ x64 build tools and Windows SDK. The Rune workspace pins Rust and its components in [rust-toolchain.toml](../packages/desktop/rust-toolchain.toml). The desktop guardrails also need Node.js 18+ or Bun. Run Cargo and Rune scripts from the desktop workspace as described in the [upstream instructions](../packages/desktop/README.md).
@@ -30,6 +32,20 @@ pwsh scripts/guardrails.ps1
 ```
 
 In the Windows source build, the window title is ARC, its app ID is `software.nothing.arc`, and its URL scheme is `nothing-arc`. The app uses the `nothing-arc.debug` profile in a debug build and `nothing-arc` in a release build. Its managed local server keeps configuration and state in that profile and binds to an OS-assigned loopback port. ARC disables the official desktop updater. Windows file properties use the numeric form of the ARC version.
+
+## ChatGPT plan limits
+
+The desktop Accounts and usage panel reads the shared ChatGPT plan windows from the official Codex App Server. ARC refreshes when the panel opens, once per minute while it stays open, and after a chat completes while the panel is open, with a short cooldown. It displays the remaining percentage, local reset time, and time of the last successful read. **Manage limits** opens ChatGPT Usage with separate settings for ARC's app-specific limits.
+
+The Windows packaging script accepts `-Arc` to stage the official App Server beside ARC in `arc-quota-server`. It pins the release and checks the SHA-256 digest before extraction. It includes the upstream licence and notices. To stage the component next to a Windows source build, run the following from the desktop workspace with a build in `target/debug`.
+
+```powershell
+pwsh apps/installer/scripts/stage-arc-quota-server.ps1 -Stage target/debug -Arch x64
+```
+
+In the bundled build, choose **Connect for limits** and finish the browser sign-in once per account. Each quota connection has its own local profile and uses the operating system's credential store. **Disconnect** signs that profile out. Quota connections are independent of **Continue with ChatGPT**, which connects an account for ARC chats. The bundled build opens its own quota profiles even if Codex is already installed on the computer.
+
+For development builds without the bundle, ARC can discover the official Microsoft Store installation on PATH. Another official installation can be selected with `ARC_CODEX_EXECUTABLE` set to the absolute executable path before launch. The development fallback reads that installation's current ChatGPT account. Quota lookup runs in the native desktop client connected to a local ARC server.
 
 ## Versions and upstream updates
 
