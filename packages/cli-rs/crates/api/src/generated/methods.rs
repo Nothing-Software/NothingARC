@@ -40,6 +40,7 @@ impl Client {
     endpoint!(" `POST /api/session/:sessionID/agent` (`switchAgent`)", session_switch_agent, session_switch_agent_call, empty, (), input: SessionSwitchAgentInput);
     endpoint!(" `POST /api/session/:sessionID/model` (`switchModel`)", session_switch_model, session_switch_model_call, empty, (), input: SessionSwitchModelInput);
     endpoint!(" `PATCH /api/session/:sessionID` (`update`)", session_update, session_update_call, empty, (), input: SessionUpdateInput);
+    endpoint!(" `PUT /api/session/:sessionID/arc-account` (`arcAccount`)", session_arc_account, session_arc_account_call, empty, (), input: SessionArcAccountInput);
     endpoint!(" `POST /api/session/:sessionID/move` (`move`)", session_move, session_move_call, empty, (), input: SessionMoveInput);
     endpoint!(" `POST /api/session/:sessionID/prompt` (`prompt`)", session_prompt, session_prompt_call, data, SessionPromptOutput, input: SessionPromptInput);
     endpoint!(" `POST /api/session/:sessionID/command` (`command`)", session_command, session_command_call, empty, (), input: SessionCommandInput);
