@@ -9,4 +9,4 @@ ARC is the Rust/Rune desktop coding application maintained by Nothing Software.
 - [Versioning and upstream maintenance](arc/README.md#versions-and-upstream-updates)
 - [MIT license and notices](arc/README.md)
 
-Development for the 2.7 line takes place on `custom/2.7`.
+Start new ARC work from `main`.
