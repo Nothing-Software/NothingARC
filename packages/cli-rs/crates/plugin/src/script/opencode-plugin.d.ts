@@ -1079,6 +1079,8 @@ declare module "opencode:plugin" {
     type: "busy"
   }
 
+  export type ArcProxyID = string
+
   export type ArtifactCapability = "static" | "spa" | "server-code" | "sqlite" | "kv" | "blob" | "cron" | "durable-objects"
 
   export type ArtifactContent = {
@@ -2263,6 +2265,15 @@ declare module "opencode:plugin" {
     mode: "auto" | "code"
     paste?: true
     notice?: string
+    experimental?: {
+      browserProxy: {
+        host: "127.0.0.1"
+        port: number
+        username: string
+        password: string
+        realm: string
+      }
+    }
     time: {
       created: number | "Infinity" | "-Infinity" | "NaN"
       expires: number | "Infinity" | "-Infinity" | "NaN"
@@ -5582,6 +5593,58 @@ declare module "opencode:plugin" {
           location: LocationPublicRef
           data: UsageLimitsCodexModels[]
         }>
+        experimental: {
+          arcProxy: {
+            bind: (input: {
+              credentialID: string
+              proxyID: ArcProxyID | null
+            }) => Promise<void>
+            check: (input: {
+              proxyID: string
+            }) => Promise<void>
+            list: (input?: {}) => Promise<{
+              profiles: Array<{
+                id: ArcProxyID
+                name: string
+                address: string
+                authenticated: boolean
+              }>
+              bindings: Array<{
+                credentialID: CredentialID
+                proxyID: ArcProxyID
+              }>
+            }>
+            remove: (input: {
+              proxyID: string
+            }) => Promise<void>
+            save: (input: {
+              id?: ArcProxyID
+              name: string
+              address: string
+              auth?: {
+                username: string
+                password: string
+              } | null
+            }) => Promise<{
+              id: ArcProxyID
+              name: string
+              address: string
+              authenticated: boolean
+            }>
+            traffic: (input: {
+              period: "day" | "week" | "month"
+            }) => Promise<Array<{
+              proxyID: ArcProxyID
+              account: string
+              day: string
+              sent: number
+              received: number
+              connected: number
+              failed: number
+              lastConnected: number
+            }>>
+          }
+        }
         limits: (input?: {
           location?: { directory?: string }
         }) => Promise<{
@@ -5706,6 +5769,7 @@ declare module "opencode:plugin" {
           answer?: FormAnswer | null
           label?: string | null
           experimental?: {
+            proxyID?: ArcProxyID | null
             reconnectID?: CredentialID1 | null
           } | null
         }) => Promise<{

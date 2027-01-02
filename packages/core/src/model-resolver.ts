@@ -19,6 +19,8 @@ import { foreignConnectionKeys, inheritedSettings, transcriptionEntrypoints } fr
 import { ProviderPackages } from "./provider-packages.js"
 import { chatMethods, sharingEndpoint, sharingMethod } from "./session/arc-account.js"
 import { CodexAccount } from "./credential/codex.js"
+import { CodexProxy } from "./codex/proxy.js"
+import { Database } from "./database/database.js"
 
 export class VariantUnavailableError extends Schema.TaggedError<VariantUnavailableError>()(
   "SessionRunnerModel.VariantUnavailableError",
@@ -603,6 +605,7 @@ export const layer = Layer.effect(
     const identities = yield* Identity.Service
     const npm = yield* Npm.Service
     const aisdk = yield* AISDK.Service
+    const database = Option.getOrUndefined(yield* Effect.serviceOption(Database.Service))
     const flags = Option.getOrUndefined(yield* Effect.serviceOption(Flag.Service))
     const dependencies: Dependencies = {
       loadPackage: (specifier) => Provider.loadPackage(specifier, npm),
@@ -653,6 +656,17 @@ export const layer = Layer.effect(
         entry?.provider === "openai" &&
         entry.api === "responses" &&
         (settings?.baseURL === sharingEndpoint || settings?.baseURL === CodexAccount.endpoint)
+      const proxy =
+        database && integrationID === "openai" && connection?.type === "credential"
+          ? yield* CodexProxy.forAccount(connection.id, database.db).pipe(
+              Effect.mapError((cause) => new Integration.AuthorizationError({ cause })),
+            )
+          : undefined
+      if (proxy && !official)
+        return yield* new Integration.AuthorizationError({
+          cause: new Error("The assigned Codex proxy requires the official Codex model route."),
+        })
+      if (proxy && !CodexAccount.account(credential)) return yield* unavailableAccount()
       if (fixed !== undefined && !official)
         return yield* new Integration.AuthorizationError({
           cause: new Error("A fixed account requires the official ChatGPT or Codex provider configuration."),
@@ -692,7 +706,7 @@ export const layer = Layer.effect(
             ...(!codex && { transport: "http", compaction: { type: "summary" } }),
           },
         }
-        return { provider, credential, credentialID: connection.id, arcAccount: connection.id, runtimeInfo }
+        return { provider, credential, credentialID: connection.id, arcAccount: connection.id, runtimeInfo, proxy }
       }
       if (fixed !== undefined) return yield* unavailableAccount()
       // A foreign endpoint can still use the provider's AWS region in its URL.
@@ -744,7 +758,11 @@ export const layer = Layer.effect(
       variant?: VariantID,
       fixed?: Credential.ID,
     ) {
-      const { provider, credential, credentialID, runtimeInfo, arcAccount } = yield* prepare(selected, variant, fixed)
+      const { provider, credential, credentialID, runtimeInfo, arcAccount, proxy } = yield* prepare(
+        selected,
+        variant,
+        fixed,
+      )
       // AI SDK packages read their own environment, so they keep their settings.
       const built = yield* fromCatalogModel(
         Provider.isAISDK(runtimeInfo.package) ? runtimeInfo : withKeylessAuth(provider, credential, runtimeInfo),
@@ -770,13 +788,16 @@ export const layer = Layer.effect(
         compaction: runtimeInfo.settings?.compaction,
         cache: runtimeInfo.settings?.cache,
         // The WebSocket transport can't present a client certificate, so `tls` keeps the model on HTTP.
-        transport: Provider.tls(provider?.settings ?? {})
-          ? "http"
-          : arcAccount
-            ? runtimeInfo.settings?.transport
-            : provider?.settings?.transport,
+        transport:
+          proxy || Provider.tls(provider?.settings ?? {})
+            ? "http"
+            : arcAccount
+              ? runtimeInfo.settings?.transport
+              : provider?.settings?.transport,
         chunkTimeout: Provider.timeout(provider?.settings?.chunkTimeout),
-        fetch: Provider.isAISDK(runtimeInfo.package) ? AISDK.requestFetch(runtimeInfo.settings ?? {}) : undefined,
+        fetch:
+          proxy?.fetch ??
+          (Provider.isAISDK(runtimeInfo.package) ? AISDK.requestFetch(runtimeInfo.settings ?? {}) : undefined),
       }
     })
     const loadMedia = Effect.fnUntraced(function* <K extends MediaModel["kind"]>(ref: Ref, kind: K) {
@@ -788,7 +809,11 @@ export const layer = Layer.effect(
       const info = entrypoint ? { ...found, package: entrypoint } : found
       // `@opencode/ai` exports no protocol modules, so a protocol without an entrypoint can't be loaded.
       if (info.package?.startsWith("@opencode/ai/protocols/")) return yield* unsupported(info)
-      const { provider, credential, runtimeInfo } = yield* prepare(info, ref.variant)
+      const { provider, credential, runtimeInfo, proxy } = yield* prepare(info, ref.variant)
+      if (proxy)
+        return yield* new Integration.AuthorizationError({
+          cause: new Error("This model operation does not support the assigned Codex proxy."),
+        })
       return yield* fromCatalogMedia(
         withKeylessAuth(provider, credential, runtimeInfo),
         byKind(kind),
@@ -852,5 +877,5 @@ function withKeylessAuth(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Provider.node, Model.node, Integration.node, Identity.node, Npm.node, AISDK.node, Flag.node],
+  deps: [Provider.node, Model.node, Integration.node, Identity.node, Npm.node, AISDK.node, Flag.node, Database.node],
 })

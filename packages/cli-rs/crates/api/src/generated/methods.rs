@@ -285,6 +285,18 @@ impl Client {
     endpoint!(" `GET /api/experimental/usage/codex-models` (`codexModels`)", experimental_usage_codex_models, experimental_usage_codex_models_call, json, ExperimentalUsageCodexModelsOutput, input: ExperimentalUsageCodexModelsInput);
     endpoint!(" `GET /api/experimental/usage/codex/:credentialID` (`codex`)", experimental_usage_codex, experimental_usage_codex_call, json, ExperimentalUsageCodexOutput, input: ExperimentalUsageCodexInput);
     endpoint!(" `GET /api/experimental/usage/limits` (`limits`)", experimental_usage_limits, experimental_usage_limits_call, json, ExperimentalUsageLimitsOutput, input: ExperimentalUsageLimitsInput);
+    endpoint!(
+        " `GET /api/experimental/arc-proxy` (`experimental.arcProxy.list`)",
+        experimental_usage_experimental_arc_proxy_list,
+        experimental_usage_experimental_arc_proxy_list_call,
+        json,
+        ExperimentalUsageExperimentalArcProxyListOutput
+    );
+    endpoint!(" `POST /api/experimental/arc-proxy` (`experimental.arcProxy.save`)", experimental_usage_experimental_arc_proxy_save, experimental_usage_experimental_arc_proxy_save_call, json, ExperimentalUsageExperimentalArcProxySaveOutput, input: ExperimentalUsageExperimentalArcProxySaveInput);
+    endpoint!(" `DELETE /api/experimental/arc-proxy/:proxyID` (`experimental.arcProxy.remove`)", experimental_usage_experimental_arc_proxy_remove, experimental_usage_experimental_arc_proxy_remove_call, empty, (), input: ExperimentalUsageExperimentalArcProxyRemoveInput);
+    endpoint!(" `PUT /api/experimental/arc-proxy/account/:credentialID` (`experimental.arcProxy.bind`)", experimental_usage_experimental_arc_proxy_bind, experimental_usage_experimental_arc_proxy_bind_call, empty, (), input: ExperimentalUsageExperimentalArcProxyBindInput);
+    endpoint!(" `POST /api/experimental/arc-proxy/:proxyID/check` (`experimental.arcProxy.check`)", experimental_usage_experimental_arc_proxy_check, experimental_usage_experimental_arc_proxy_check_call, empty, (), input: ExperimentalUsageExperimentalArcProxyCheckInput);
+    endpoint!(" `GET /api/experimental/arc-proxy/traffic/:period` (`experimental.arcProxy.traffic`)", experimental_usage_experimental_arc_proxy_traffic, experimental_usage_experimental_arc_proxy_traffic_call, json, ExperimentalUsageExperimentalArcProxyTrafficOutput, input: ExperimentalUsageExperimentalArcProxyTrafficInput);
     endpoint!(" `GET /api/experimental/flag` (`get`)", experimental_flag_get, experimental_flag_get_call, json, ExperimentalFlagGetOutput, input: ExperimentalFlagGetInput);
     endpoint!(" `GET /api/config` (`get`)", config_get, config_get_call, json, ConfigGetOutput, input: ConfigGetInput);
     endpoint!(" `GET /api/config/shell` (`shells`)", config_shells, config_shells_call, json, ConfigShellsOutput);

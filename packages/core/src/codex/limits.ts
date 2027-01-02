@@ -8,6 +8,8 @@ import { Integration } from "../integration.js"
 import type { Model } from "../model.js"
 import type { SharedCache } from "../shared-cache.js"
 import { CodexModels } from "./models.js"
+import { CodexProxy } from "./proxy.js"
+import { Database } from "../database/database.js"
 
 const Window = Schema.Struct({
   usedPercent: Schema.Finite,
@@ -27,7 +29,11 @@ const Limits = Schema.Struct({
 })
 const Login = Schema.Struct({ type: Schema.Literal("chatgptAuthTokens") })
 const workers = Semaphore.makeUnsafe(2)
-type Reading = { access: string; read: Effect.Effect<UsageLimits.Codex | null, Error> }
+type Reading = {
+  access: string
+  proxy: Effect.Success<ReturnType<typeof CodexProxy.forAccount>>
+  read: Effect.Effect<UsageLimits.Codex | null, Error>
+}
 const pending = new WeakMap<Credential.Interface, Map<Credential.ID, Reading>>()
 
 export const read = Effect.fn("CodexLimits.read")(function* (
@@ -37,6 +43,8 @@ export const read = Effect.fn("CodexLimits.read")(function* (
   // Supplied by ARC's native launcher, never by a request, a project setting or PATH discovery.
   const executable = process.env.ARC_CODEX_APP_SERVER
   if (!executable) return null
+  const { db } = yield* Database.Service
+  const proxy = yield* CodexProxy.forAccount(credentialID, db)
   const integration = yield* Integration.Service
   const value = yield* integration.connection.resolve(
     { type: "credential", method: "oauth", id: credentialID, label: "" },
@@ -53,12 +61,19 @@ export const read = Effect.fn("CodexLimits.read")(function* (
   const active = pending.get(credentials) ?? new Map<Credential.ID, Reading>()
   pending.set(credentials, active)
   const current = active.get(credentialID)
-  if (current?.access === value.access) return yield* current.read
+  if (current?.access === value.access && current.proxy === proxy) return yield* current.read
   const read = yield* Effect.cached(
     Effect.gen(function* () {
       const limits = yield* workers.withPermit(
         Effect.tryPromise({
-          try: (signal) => readWindows(executable, identity.accountID, value.access, signal),
+          try: async (signal) =>
+            readWindows(
+              executable,
+              identity.accountID,
+              value.access,
+              signal,
+              proxy ? (await proxy.endpoint()).url : undefined,
+            ),
           catch: () => new Error("Cannot read Codex plan limits"),
         }),
       )
@@ -69,16 +84,23 @@ export const read = Effect.fn("CodexLimits.read")(function* (
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
-          if (active.get(credentialID)?.access === value.access) active.delete(credentialID)
+          const current = active.get(credentialID)
+          if (current?.access === value.access && current.proxy === proxy) active.delete(credentialID)
         }),
       ),
     ),
   )
-  active.set(credentialID, { access: value.access, read })
+  active.set(credentialID, { access: value.access, proxy, read })
   return yield* read
 })
 
-async function readWindows(executable: string, accountID: string, accessToken: string, signal: AbortSignal) {
+async function readWindows(
+  executable: string,
+  accountID: string,
+  accessToken: string,
+  signal: AbortSignal,
+  proxy?: string,
+) {
   const { mkdtemp, rm } = await import("node:fs/promises")
   const { tmpdir } = await import("node:os")
   const { join, basename } = await import("node:path")
@@ -87,7 +109,7 @@ async function readWindows(executable: string, accountID: string, accessToken: s
     throw new Error("Invalid App Server executable")
   const home = await mkdtemp(join(tmpdir(), "arc-codex-"))
   try {
-    const server = await connect({ executable, home, store: "ephemeral" }, signal)
+    const server = await connect({ executable, home, store: "ephemeral", proxy }, signal)
     try {
       // ARC owns renewal. The helper receives only the short-lived access token, never the refresh token.
       await server.call(

@@ -7923,6 +7923,16 @@
                       {
                         "type": "object",
                         "properties": {
+                          "proxyID": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/ArcProxy.ID"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "reconnectID": {
                             "anyOf": [
                               {
@@ -20141,6 +20151,508 @@
         "summary": "Get usage limits"
       }
     },
+    "/api/experimental/arc-proxy": {
+      "get": {
+        "tags": ["usage"],
+        "operationId": "experimental.arcProxy.list",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "profiles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/ArcProxy.ID"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": "string"
+                          },
+                          "authenticated": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["id", "name", "address", "authenticated"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "bindings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "credentialID": {
+                            "$ref": "#/components/schemas/Credential.ID"
+                          },
+                          "proxyID": {
+                            "$ref": "#/components/schemas/ArcProxy.ID"
+                          }
+                        },
+                        "required": ["credentialID", "proxyID"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["profiles", "bindings"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Experimental: may change without compatibility guarantees. List local ARC proxies and account assignments."
+      },
+      "post": {
+        "tags": ["usage"],
+        "operationId": "experimental.arcProxy.save",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/ArcProxy.ID"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "address": {
+                      "type": "string"
+                    },
+                    "authenticated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["id", "name", "address", "authenticated"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Experimental: may change without compatibility guarantees. Save a proxy on the local ARC server.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/ArcProxy.ID"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "auth": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "username": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          },
+                          "password": {
+                            "type": "string",
+                            "maxLength": 256
+                          }
+                        },
+                        "required": ["username", "password"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["name", "address"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/arc-proxy/{proxyID}": {
+      "delete": {
+        "tags": ["usage"],
+        "operationId": "experimental.arcProxy.remove",
+        "parameters": [
+          {
+            "name": "proxyID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/ArcProxy.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Experimental: may change without compatibility guarantees. Remove an unassigned local ARC proxy."
+      }
+    },
+    "/api/experimental/arc-proxy/account/{credentialID}": {
+      "put": {
+        "tags": ["usage"],
+        "operationId": "experimental.arcProxy.bind",
+        "parameters": [
+          {
+            "name": "credentialID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Credential.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Experimental: may change without compatibility guarantees. Assign a proxy or explicitly select no proxy for a local Codex account.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "proxyID": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ArcProxy.ID"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["proxyID"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/arc-proxy/{proxyID}/check": {
+      "post": {
+        "tags": ["usage"],
+        "operationId": "experimental.arcProxy.check",
+        "parameters": [
+          {
+            "name": "proxyID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/ArcProxy.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Experimental: may change without compatibility guarantees. Check HTTPS connectivity through a saved proxy without sending account credentials."
+      }
+    },
+    "/api/experimental/arc-proxy/traffic/{period}": {
+      "get": {
+        "tags": ["usage"],
+        "operationId": "experimental.arcProxy.traffic",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "enum": ["day", "week", "month"]
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "proxyID": {
+                        "$ref": "#/components/schemas/ArcProxy.ID"
+                      },
+                      "account": {
+                        "type": "string"
+                      },
+                      "day": {
+                        "type": "string"
+                      },
+                      "sent": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "received": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "connected": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "failed": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "lastConnected": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "proxyID",
+                      "account",
+                      "day",
+                      "sent",
+                      "received",
+                      "connected",
+                      "failed",
+                      "lastConnected"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Experimental: may change without compatibility guarantees. Read local ARC proxy traffic totals."
+      }
+    },
     "/api/experimental/flag": {
       "get": {
         "tags": ["flag"],
@@ -20542,6 +21054,9 @@
         },
         "required": ["data"],
         "additionalProperties": false
+      },
+      "ArcProxy.ID": {
+        "type": "string"
       },
       "Artifact.Capability": {
         "type": "string",
@@ -25451,6 +25966,38 @@
           },
           "notice": {
             "type": "string"
+          },
+          "experimental": {
+            "type": "object",
+            "properties": {
+              "browserProxy": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "enum": ["127.0.0.1"]
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "realm": {
+                    "type": "string"
+                  }
+                },
+                "required": ["host", "port", "username", "password", "realm"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["browserProxy"],
+            "additionalProperties": false
           },
           "time": {
             "type": "object",

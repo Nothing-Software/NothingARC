@@ -108,7 +108,9 @@ fn apply_service_overrides(env: &mut BTreeMap<String, String>) {
 
 fn apply_arc_profile(env: &mut BTreeMap<String, String>) {
     env.retain(|key, _| !key.eq_ignore_ascii_case("ARC_CODEX_APP_SERVER")
+        && !key.eq_ignore_ascii_case("ARC_MANAGED_SERVER")
         && !key.eq_ignore_ascii_case("OPENCODE_DISABLE_AUTOUPDATE"));
+    env.insert("ARC_MANAGED_SERVER".into(), "1".into());
     env.insert("OPENCODE_DISABLE_AUTOUPDATE".into(), "1".into());
     if let Some(binary) = super::bundled_codex() {
         env.insert("ARC_CODEX_APP_SERVER".into(), binary.to_string_lossy().into_owned());

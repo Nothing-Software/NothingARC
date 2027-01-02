@@ -222,6 +222,12 @@ mod native {
         /// refuses non-HTTP(S), credentialed URLs, and any local/loopback URL from remote-server tabs.
         pub fn external_url_allowed_for_tab(&self, id: u64, url: &str) -> bool {
             let Some(clean) = external_url(url) else { return false };
+            if self.workspace_panes.browser.host.tab(id).is_some_and(|tab| {
+                matches!(&tab.context, browser_pane::ContextKind::RemoteServer { server_id, .. }
+                    if server_id.starts_with(browser_pane::ARC_LOGIN_PARTITION))
+            }) {
+                return false;
+            }
             let owner_srv = self.browser_tab_owner(id).map_or_else(|| crate::servers::runtime::active(self), |(k, _)| k);
             let remote = self
                 .workspace_panes

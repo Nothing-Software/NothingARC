@@ -3,11 +3,74 @@ import path from "node:path"
 import { expect } from "bun:test"
 import { UsageLimits } from "@opencode/core/usage-limits"
 import { Money } from "@opencode/schema/money"
+import { Credential } from "@opencode/schema/credential"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { Effect, Layer } from "effect"
 import { tmpdir } from "../../core/test/fixture/tmpdir"
+import { withEnv } from "../../core/test/fixture/env"
 import { it } from "../../core/test/lib/effect"
 import { ServerFetch } from "../src/fetch"
+
+it.live("keeps local ARC proxy assignments optional and refuses to delete an assigned proxy", () =>
+  withEnv({ ARC_MANAGED_SERVER: "1" }, () =>
+    Effect.gen(function* () {
+      const handler = yield* ServerFetch.make({
+        database: { path: ":memory:" },
+        fs: { filewatcher: false },
+        models: { fetch: false },
+      })
+      const request = (method: string, route: string, value?: unknown) =>
+        Effect.promise(() =>
+          handler(
+            new Request(`http://opencode.local/api/${route}`, {
+              method,
+              headers: { "content-type": "application/json" },
+              ...(value === undefined ? {} : { body: JSON.stringify(value) }),
+            }),
+          ),
+        )
+      const root = "experimental/arc-proxy"
+      const credential = Credential.ID.create()
+      const created = yield* request("POST", "credential", {
+        id: credential,
+        integrationID: "openai",
+        value: {
+          type: "oauth",
+          methodID: "chatgpt-headless",
+          access: "synthetic",
+          refresh: "synthetic",
+          expires: 0,
+          metadata: { accountID: "fixture" },
+        },
+      })
+      expect(created.status).toBe(200)
+      const saved = yield* request("POST", root, {
+        name: "Corporate test proxy",
+        address: "https://proxy.example.test",
+      })
+      expect(saved.status).toBe(200)
+      const profile = yield* Effect.promise(() => saved.json())
+      expect(profile).toEqual({
+        id: expect.any(String),
+        name: "Corporate test proxy",
+        address: "https://proxy.example.test",
+        authenticated: false,
+      })
+      const account = `${root}/account/${credential}`
+      expect((yield* request("PUT", account, { proxyID: profile.id })).status).toBe(204)
+      const listed = yield* request("GET", root)
+      expect(yield* Effect.promise(() => listed.json())).toEqual({
+        profiles: [profile],
+        bindings: [{ credentialID: credential, proxyID: profile.id }],
+      })
+      expect((yield* request("DELETE", `${root}/${profile.id}`)).status).toBe(400)
+      expect((yield* request("PUT", account, { proxyID: null })).status).toBe(204)
+      expect((yield* request("DELETE", `${root}/${profile.id}`)).status).toBe(204)
+      const empty = yield* request("GET", root)
+      expect(yield* Effect.promise(() => empty.json())).toEqual({ profiles: [], bindings: [] })
+    }),
+  ),
+)
 
 /** Requests a location's usage limits from a server whose UsageLimits answers with `get`. */
 const request = (get: UsageLimits.Interface["get"]) =>

@@ -6,6 +6,8 @@ import { CodexAccount } from "../credential/codex.js"
 import { Integration } from "../integration.js"
 import { Model } from "../model.js"
 import { SharedCache } from "../shared-cache.js"
+import { CodexProxy } from "./proxy.js"
+import { Database } from "../database/database.js"
 
 const Package = Schema.Struct({ version: Schema.NonEmptyString, variant: Schema.Literal("codex-app-server") })
 
@@ -35,8 +37,13 @@ export const list = Effect.fn("CodexModels.list")(function* (cache: SharedCache.
     const allowed = yield* catalog(cache, executable, id, identity.accountID, grant.access)
     return available.filter(allowed).map((model) => model.id)
   })
-  return yield* Effect.forEach(ids, (credentialID) =>
-    read(credentialID).pipe(Effect.orElseSucceed(() => null), Effect.map((models) => ({ credentialID, models }))),
+  return yield* Effect.forEach(
+    ids,
+    (credentialID) =>
+      read(credentialID).pipe(
+        Effect.orElseSucceed(() => null),
+        Effect.map((models) => ({ credentialID, models })),
+      ),
     { concurrency: 2 },
   )
 })
@@ -48,13 +55,15 @@ export const catalog = Effect.fn("CodexModels.catalog")(function* (
   accountID: string,
   access: string,
 ) {
+  const { db } = yield* Database.Service
+  const proxy = yield* CodexProxy.forAccount(credentialID, db)
   // App Server model/list can return its bundled defaults offline. Only the workspace catalog
   // can qualify an account for Auto. The account card still works without this lookup.
   const { OpenAISubscriptionModels } = yield* Effect.promise(
     () => import("../plugin/provider/openai-subscription-models.js"),
   )
   const models = yield* cache.get({
-    key: `arc-codex-models:${credentialID}:${SharedCache.fingerprint(access)}`,
+    key: `arc-codex-models:${credentialID}:${proxy?.proxyID ?? "direct"}:${SharedCache.fingerprint(access)}`,
     interval: "1 minute",
     keep: () => false,
     load: Effect.tryPromise({
@@ -65,7 +74,7 @@ export const catalog = Effect.fn("CodexModels.catalog")(function* (
         const { version } = Schema.decodeUnknownSync(Schema.fromJsonString(Package))(await readFile(file, "utf8"))
         const url = new URL(`${CodexAccount.endpoint}/models`)
         url.searchParams.set("client_version", version)
-        const response = await fetch(url, {
+        const response = await (proxy?.fetch ?? fetch)(url, {
           headers: { authorization: `Bearer ${access}`, "chatgpt-account-id": accountID, originator: "opencode" },
           redirect: "error",
           signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),

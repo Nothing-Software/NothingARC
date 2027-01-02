@@ -18,6 +18,8 @@ mod live;
 pub(crate) mod models;
 #[cfg(not(target_arch = "wasm32"))]
 mod manage;
+#[cfg(not(target_arch = "wasm32"))]
+mod proxy;
 mod quota;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use quota::chat::{discover, started};
@@ -114,6 +116,8 @@ impl Feature<App> for AccountsFeature {
         builder.register_slot(&quota::chat::LIMITS);
         #[cfg(not(target_arch = "wasm32"))]
         builder.register_slot(&manage::MANAGE);
+        #[cfg(not(target_arch = "wasm32"))]
+        proxy::register(builder);
         #[cfg(not(target_arch = "wasm32"))]
         builder
             .schedule(
@@ -304,7 +308,12 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
         .gap(6.0)
         .center_y()
         .child(text(heading).font(UI_MED).color(p.text))
-        .child(spacer())
+        .child(spacer());
+    #[cfg(not(target_arch = "wasm32"))]
+    let header = header.children((!in_composer && proxy::supported(s)).then(|| {
+        action(&p, "arc-open-proxies", copy("Proxies", "Прокси")).on_press(proxy::open)
+    }));
+    let header = header
         .child(
             el().key(CLOSE)
                 .role("button")

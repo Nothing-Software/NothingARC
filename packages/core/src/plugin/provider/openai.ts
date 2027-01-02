@@ -4,6 +4,7 @@ import type { SessionRequest } from "@opencode/plugin/effect/session"
 import { Context, Deferred, Effect, Exit, Option, Schema, Semaphore } from "effect"
 import type { Server } from "node:http"
 import { App } from "../../app.js"
+import { CodexProxy } from "../../codex/proxy.js"
 import { CodexAccount } from "../../credential/codex.js"
 import { TurnAccount } from "../../session/arc-account.js"
 import { Credential } from "../../credential.js"
@@ -190,6 +191,7 @@ const headless = (app: App.Info) =>
     },
     authorize: () =>
       Effect.gen(function* () {
+        const send = (yield* CodexProxy.Fetch) ?? fetch
         const device = yield* request(
           `${issuer}/api/accounts/deviceauth/usercode`,
           {
@@ -198,6 +200,7 @@ const headless = (app: App.Info) =>
             body: JSON.stringify({ client_id: clientID }),
           },
           Device,
+          send,
         )
         const interval = Math.max(Number.parseInt(String(device.interval)) || 5, 1) * 1000
         return {
@@ -208,7 +211,7 @@ const headless = (app: App.Info) =>
             while (true) {
               const response = yield* Effect.tryPromise({
                 try: (signal) =>
-                  fetch(`${issuer}/api/accounts/deviceauth/token`, {
+                  send(`${issuer}/api/accounts/deviceauth/token`, {
                     method: "POST",
                     headers: headers("application/json", app),
                     body: JSON.stringify({ device_auth_id: device.device_auth_id, user_code: device.user_code }),
@@ -225,6 +228,7 @@ const headless = (app: App.Info) =>
                     `${issuer}/deviceauth/callback`,
                     { verifier: data.code_verifier, challenge: "" },
                     app,
+                    send,
                   ),
                 )
               }
@@ -359,7 +363,7 @@ function headers(contentType: string, app: App.Info) {
   return { "Content-Type": contentType, "User-Agent": App.useragent(app) }
 }
 
-function exchange(code: string, redirect: string, pkce: OauthLoopback.Pkce, app: App.Info) {
+function exchange(code: string, redirect: string, pkce: OauthLoopback.Pkce, app: App.Info, send = fetch) {
   return request(
     `${issuer}/oauth/token`,
     {
@@ -374,6 +378,7 @@ function exchange(code: string, redirect: string, pkce: OauthLoopback.Pkce, app:
       }).toString(),
     },
     TokenResponse,
+    send,
   )
 }
 
@@ -382,8 +387,9 @@ const invalidGrant = Schema.decodeUnknownOption(
 )
 class InvalidGrant extends Error {}
 
-function refresh(methodID: Integration.MethodID, value: Credential.OAuth, app: App.Info) {
-  return request(
+const refresh = Effect.fnUntraced(function* (methodID: Integration.MethodID, value: Credential.OAuth, app: App.Info) {
+  const send = yield* CodexProxy.Fetch
+  return yield* request(
     `${issuer}/oauth/token`,
     {
       method: "POST",
@@ -395,6 +401,7 @@ function refresh(methodID: Integration.MethodID, value: Credential.OAuth, app: A
       }).toString(),
     },
     Renewal,
+    send,
   ).pipe(
     Effect.flatMap((tokens) => {
       const next = credential(methodID, { ...tokens, refresh_token: tokens.refresh_token ?? value.refresh })
@@ -417,12 +424,12 @@ function refresh(methodID: Integration.MethodID, value: Credential.OAuth, app: A
         ),
     ),
   )
-}
+})
 
-function request<S extends Schema.Decoder<unknown>>(url: string, init: RequestInit, schema: S) {
+function request<S extends Schema.Decoder<unknown>>(url: string, init: RequestInit, schema: S, send = fetch) {
   return Effect.tryPromise({
     try: async (signal) => {
-      const response = await fetch(url, { ...init, signal })
+      const response = await send(url, { ...init, signal })
       if (response.status === 400 && Option.isSome(invalidGrant(await response.text())))
         throw new InvalidGrant("Codex sign-in expired. Sign in again.")
       if (!response.ok) throw new Error(`Request failed: ${response.status}`)

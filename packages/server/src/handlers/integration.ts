@@ -154,6 +154,7 @@ export const IntegrationHandler = HttpApiBuilder.group(Api, "server.integration"
                 integrationID: ctx.params.integrationID,
                 methodID: ctx.payload.methodID,
                 reconnectID: ctx.payload.experimental?.reconnectID,
+                proxyID: ctx.payload.experimental?.proxyID,
                 answer: ctx.payload.answer,
                 label: ctx.payload.label,
               }),

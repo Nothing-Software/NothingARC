@@ -18,6 +18,8 @@ use crate::wire_error::{WireError, WireKind};
 mod automations;
 mod arc_accounts;
 pub use arc_accounts::{ArcAccount, ArcAccountMigration, CodexLimits, CodexWindow};
+mod arc_proxy;
+pub use arc_proxy::{ArcProxyBinding, ArcProxyBrowser, ArcProxyInventory, ArcProxyLogin, ArcProxyProfile, ArcProxyTraffic};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod browser_rpc;
 mod downloads;

@@ -7399,8 +7399,12 @@ pub struct IntegrationConnectExternalInput {
     pub label: Option<String>,
 }
 
+string_type!(ArcProxyID, "`ArcProxy.ID`");
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct IntegrationOauthConnectInputExperimental {
+    #[serde(rename = "proxyID", default, skip_serializing_if = "Option::is_none")]
+    pub proxy_id: Option<ArcProxyID>,
     #[serde(rename = "reconnectID", default, skip_serializing_if = "Option::is_none")]
     pub reconnect_id: Option<CredentialID>,
 }
@@ -7426,6 +7430,21 @@ IntegrationAttemptMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct IntegrationAttemptExperimentalBrowserProxy {
+    pub host: String,
+    pub port: i64,
+    pub username: String,
+    pub password: String,
+    pub realm: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct IntegrationAttemptExperimental {
+    #[serde(rename = "browserProxy")]
+    pub browser_proxy: IntegrationAttemptExperimentalBrowserProxy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct IntegrationAttemptTime {
     #[serde(serialize_with = "crate::ser::number")]
     pub created: f64,
@@ -7444,6 +7463,8 @@ pub struct IntegrationAttempt {
     pub paste: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experimental: Option<IntegrationAttemptExperimental>,
     pub time: IntegrationAttemptTime,
 }
 
@@ -14057,6 +14078,102 @@ pub struct ExperimentalUsageLimitsOutput {
     #[serde(default)]
     pub data: Option<UsageLimitsInfo>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalUsageExperimentalArcProxyListOutputProfilesItem {
+    pub id: ArcProxyID,
+    pub name: String,
+    pub address: String,
+    pub authenticated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalUsageExperimentalArcProxyListOutputBindingsItem {
+    #[serde(rename = "credentialID")]
+    pub credential_id: CredentialID,
+    #[serde(rename = "proxyID")]
+    pub proxy_id: ArcProxyID,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalUsageExperimentalArcProxyListOutput {
+    pub profiles: Vec<ExperimentalUsageExperimentalArcProxyListOutputProfilesItem>,
+    pub bindings: Vec<ExperimentalUsageExperimentalArcProxyListOutputBindingsItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalUsageExperimentalArcProxySaveInputAuth {
+    pub username: String,
+    pub password: String,
+}
+
+/// Input of `Client::experimental_usage_experimental_arc_proxy_save`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalUsageExperimentalArcProxySaveInput {
+    pub id: Option<ArcProxyID>,
+    pub name: String,
+    pub address: String,
+    pub auth: Option<Option<ExperimentalUsageExperimentalArcProxySaveInputAuth>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalUsageExperimentalArcProxySaveOutput {
+    pub id: ArcProxyID,
+    pub name: String,
+    pub address: String,
+    pub authenticated: bool,
+}
+
+/// Input of `Client::experimental_usage_experimental_arc_proxy_remove`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalUsageExperimentalArcProxyRemoveInput {
+    pub proxy_id: ArcProxyID,
+}
+
+/// Input of `Client::experimental_usage_experimental_arc_proxy_bind`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalUsageExperimentalArcProxyBindInput {
+    pub credential_id: CredentialID,
+    pub proxy_id: Option<ArcProxyID>,
+}
+
+/// Input of `Client::experimental_usage_experimental_arc_proxy_check`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalUsageExperimentalArcProxyCheckInput {
+    pub proxy_id: ArcProxyID,
+}
+
+literal_enum! {
+ExperimentalUsageExperimentalArcProxyTrafficInputPeriod {
+    Day => "day",
+    Week => "week",
+    Month => "month",
+}
+}
+
+/// Input of `Client::experimental_usage_experimental_arc_proxy_traffic`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExperimentalUsageExperimentalArcProxyTrafficInput {
+    pub period: ExperimentalUsageExperimentalArcProxyTrafficInputPeriod,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalUsageExperimentalArcProxyTrafficOutputItem {
+    #[serde(rename = "proxyID")]
+    pub proxy_id: ArcProxyID,
+    pub account: String,
+    pub day: String,
+    pub sent: i64,
+    pub received: i64,
+    pub connected: i64,
+    pub failed: i64,
+    #[serde(rename = "lastConnected")]
+    pub last_connected: i64,
+}
+
+/// Output of `Client::experimental_usage_experimental_arc_proxy_traffic`.
+pub type ExperimentalUsageExperimentalArcProxyTrafficOutput =
+    Vec<ExperimentalUsageExperimentalArcProxyTrafficOutputItem>;
 
 /// Input of `Client::experimental_flag_get`.
 #[derive(Debug, Clone, PartialEq, Default)]

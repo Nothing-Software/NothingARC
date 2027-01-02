@@ -22,6 +22,9 @@ import { Integration } from "@opencode/schema/integration"
 import { Credential } from "./credential.js"
 import { ChatGPTAccount } from "./credential/chatgpt.js"
 import { CodexAccount } from "./credential/codex.js"
+import { CodexProxy } from "./codex/proxy.js"
+import type { ArcProxy } from "@opencode/schema/arc-proxy"
+import { Database } from "./database/database.js"
 import { State } from "./state.js"
 import { Bus } from "./bus.js"
 import { providerAccess } from "./integration/access.js"
@@ -250,6 +253,7 @@ export interface Interface extends State.Transformable<Editor> {
       readonly integrationID: ID
       readonly methodID: MethodID
       readonly reconnectID?: Credential.ID
+      readonly proxyID?: ArcProxy.ID
       readonly answer?: Form.Answer
       readonly label?: string
     }) => Effect.Effect<Attempt, AuthorizationError>
@@ -290,6 +294,7 @@ const scrubInterval = Duration.seconds(30)
 type AttemptTime = { created: number; expires: number }
 type PendingAttempt = {
   reconnectID?: Credential.ID
+  proxyID?: ArcProxy.ID
   status: "pending"
   completing: boolean
   persisting: boolean
@@ -326,6 +331,7 @@ const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const credentials = yield* Credential.Service
+    const { db } = yield* Database.Service
     const bus = yield* Bus.Service
     const processes = yield* AppProcess.Service
     const scope = yield* Scope.Scope
@@ -589,6 +595,10 @@ const layer = Layer.effect(
               value: exit.value,
               label: attempt.label,
               reuse: account.match(exit.value, attempt.reconnectID),
+              ...(account === CodexAccount && {
+                arcProxyID: attempt.proxyID ?? null,
+                reconnect: attempt.reconnectID !== undefined,
+              }),
             })
             return
           }
@@ -710,6 +720,7 @@ const layer = Layer.effect(
       readonly integrationID: ID
       readonly methodID: MethodID
       readonly reconnectID?: Credential.ID
+      readonly proxyID?: ArcProxy.ID
       readonly answer?: Form.Answer
       readonly label?: string
     }) {
@@ -722,21 +733,54 @@ const layer = Layer.effect(
       if (invalid) return yield* new AuthorizationError({ cause: new Error(invalid) })
       const saved = input.reconnectID ? yield* credentials.get(input.reconnectID) : undefined
       const reconnect = ChatGPTAccount.from(saved)
+      const managedProxy = input.integrationID === "openai" && input.methodID === "chatgpt-headless"
+      if (input.proxyID && (!managedProxy || process.env.ARC_MANAGED_SERVER !== "1"))
+        return yield* new AuthorizationError({
+          cause: new Error("Proxied sign-in requires Codex device code on the local ARC server."),
+        })
       if (
         input.reconnectID !== undefined &&
         (input.integrationID !== "openai" ||
           saved?.integrationID !== input.integrationID ||
           saved.value.type !== "oauth" ||
-          saved.value.methodID !== input.methodID ||
+          (saved.value.methodID !== input.methodID &&
+            !(input.proxyID && CodexAccount.methods.includes(saved.value.methodID))) ||
           (!reconnect && !CodexAccount.account(saved.value)?.sub))
       )
-        return yield* new AuthorizationError({ cause: new Error("Choose a saved account with the same sign-in method.") })
+        return yield* new AuthorizationError({
+          cause: new Error("Choose a saved account with the same sign-in method."),
+        })
+      if (saved && CodexAccount.methods.includes(input.methodID)) {
+        const proxy = yield* authorize(CodexProxy.forAccount(saved.id, db))
+        if (proxy?.proxyID !== input.proxyID)
+          return yield* new AuthorizationError({
+            cause: new Error("Use the saved account's assigned proxy to sign in."),
+          })
+      }
       const attemptScope = yield* Scope.fork(scope)
-      const authorization = yield* authorize(method.authorize(answer)).pipe(
-        Effect.provideService(ChatGPTAccount.Reconnect, reconnect),
+      const connected = yield* authorize(
+        Effect.gen(function* () {
+          const route = input.proxyID && (yield* CodexProxy.forProfile(input.proxyID, db, { account: saved?.id }))
+          if (route) yield* Effect.addFinalizer(() => Effect.sync(route.close))
+          const browser = route
+            ? yield* Effect.tryPromise({
+                try: route.endpoint,
+                catch: () => new Error("Could not start the sign-in proxy."),
+              })
+            : undefined
+          const authorization = yield* method
+            .authorize(answer)
+            .pipe(
+              Effect.provideService(ChatGPTAccount.Reconnect, reconnect),
+              Effect.provideService(CodexProxy.Fetch, route ? route.fetch : undefined),
+            )
+          return { authorization, browser }
+        }),
+      ).pipe(
         Scope.provide(attemptScope),
         Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attemptScope, exit) : Effect.void)),
       )
+      const authorization = connected.authorization
       const id = AttemptID.create()
       const created = yield* Clock.currentTimeMillis
       const time = { created, expires: authorization.expiresAt ?? created + attemptLifetime }
@@ -747,6 +791,7 @@ const layer = Layer.effect(
           persisting: false,
           authorization,
           reconnectID: input.reconnectID ?? authorization.reconnectID,
+          proxyID: input.proxyID,
           integrationID: input.integrationID,
           methodID: input.methodID,
           label: input.label,
@@ -769,6 +814,19 @@ const layer = Layer.effect(
         ...(authorization.notice ? { notice: authorization.notice } : {}),
         mode: authorization.mode,
         ...(authorization.mode === "auto" && authorization.submit ? { paste: true } : {}),
+        ...(connected.browser
+          ? {
+              experimental: {
+                browserProxy: {
+                  host: connected.browser.host,
+                  port: connected.browser.port,
+                  username: connected.browser.username,
+                  password: connected.browser.password,
+                  realm: connected.browser.realm,
+                },
+              },
+            }
+          : {}),
         time,
       })
     })
@@ -888,7 +946,15 @@ const layer = Layer.effect(
           const refresh = implementationFor(credential.integrationID, credential.value.methodID)?.refresh
           if (!refresh || !Credential.expiring(credential.value, yield* Clock.currentTimeMillis))
             return credential.value
-          return yield* authorize(credentials.refresh(credential.id, { stale: Credential.expiring, refresh }))
+          const proxy =
+            credential.integrationID === "openai" && CodexAccount.methods.includes(credential.value.methodID)
+              ? yield* authorize(CodexProxy.forAccount(credential.id, db))
+              : undefined
+          return yield* authorize(
+            credentials
+              .refresh(credential.id, { stale: Credential.expiring, refresh })
+              .pipe(Effect.provideService(CodexProxy.Fetch, proxy?.fetch)),
+          )
         }),
         key: Effect.fn("Integration.connection.key")(function* (input) {
           const method = state
@@ -1048,5 +1114,5 @@ const answerError = (form: ReadonlyArray<Form.Field> | undefined, answer: Form.A
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Credential.node, Bus.node, AppProcess.node],
+  deps: [Credential.node, Database.node, Bus.node, AppProcess.node],
 })

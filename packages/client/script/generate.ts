@@ -9,6 +9,7 @@ import {
   promiseOmitEndpoints,
 } from "@opencode/protocol/client"
 import { Agent } from "@opencode/schema/agent"
+import { ArcProxy } from "@opencode/schema/arc-proxy"
 import { Artifact } from "@opencode/schema/artifact"
 import { Automation } from "@opencode/schema/automation"
 import { BlobStore } from "@opencode/schema/blob-store"
@@ -72,6 +73,7 @@ const effectContract = compile(ClientApi, {
 })
 const effectTypeReferences = [
   ...namespaceTypes("Agent", "@opencode/schema/agent", Agent),
+  ...namespaceTypes("ArcProxy", "@opencode/schema/arc-proxy", ArcProxy),
   ...namespaceTypes("Artifact", "@opencode/schema/artifact", Artifact),
   ...namespaceTypes("BlobStore", "@opencode/schema/blob-store", BlobStore),
   ...namespaceTypes("Automation", "@opencode/schema/automation", Automation),

@@ -407,6 +407,17 @@ import type {
   ExperimentalUsageCodexOutput,
   ExperimentalUsageLimitsInput,
   ExperimentalUsageLimitsOutput,
+  ExperimentalUsageExperimentalArcProxyListOutput,
+  ExperimentalUsageExperimentalArcProxySaveInput,
+  ExperimentalUsageExperimentalArcProxySaveOutput,
+  ExperimentalUsageExperimentalArcProxyRemoveInput,
+  ExperimentalUsageExperimentalArcProxyRemoveOutput,
+  ExperimentalUsageExperimentalArcProxyBindInput,
+  ExperimentalUsageExperimentalArcProxyBindOutput,
+  ExperimentalUsageExperimentalArcProxyCheckInput,
+  ExperimentalUsageExperimentalArcProxyCheckOutput,
+  ExperimentalUsageExperimentalArcProxyTrafficInput,
+  ExperimentalUsageExperimentalArcProxyTrafficOutput,
   ExperimentalFlagGetInput,
   ExperimentalFlagGetOutput,
   ConfigGetInput,
@@ -2482,6 +2493,78 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
+        experimental: {
+          arcProxy: {
+            list: (requestOptions?: RequestOptions) =>
+              request<ExperimentalUsageExperimentalArcProxyListOutput>(
+                {
+                  method: "GET",
+                  path: `/api/experimental/arc-proxy`,
+                  successStatus: 200,
+                  declaredStatuses: [400, 401, 404],
+                  empty: false,
+                },
+                requestOptions,
+              ),
+            save: (input: ExperimentalUsageExperimentalArcProxySaveInput, requestOptions?: RequestOptions) =>
+              request<ExperimentalUsageExperimentalArcProxySaveOutput>(
+                {
+                  method: "POST",
+                  path: `/api/experimental/arc-proxy`,
+                  body: { id: input["id"], name: input["name"], address: input["address"], auth: input["auth"] },
+                  successStatus: 200,
+                  declaredStatuses: [400, 401, 404],
+                  empty: false,
+                },
+                requestOptions,
+              ),
+            remove: (input: ExperimentalUsageExperimentalArcProxyRemoveInput, requestOptions?: RequestOptions) =>
+              request<ExperimentalUsageExperimentalArcProxyRemoveOutput>(
+                {
+                  method: "DELETE",
+                  path: `/api/experimental/arc-proxy/${encodeURIComponent(input.proxyID)}`,
+                  successStatus: 204,
+                  declaredStatuses: [400, 401, 404],
+                  empty: true,
+                },
+                requestOptions,
+              ),
+            bind: (input: ExperimentalUsageExperimentalArcProxyBindInput, requestOptions?: RequestOptions) =>
+              request<ExperimentalUsageExperimentalArcProxyBindOutput>(
+                {
+                  method: "PUT",
+                  path: `/api/experimental/arc-proxy/account/${encodeURIComponent(input.credentialID)}`,
+                  body: { proxyID: input["proxyID"] },
+                  successStatus: 204,
+                  declaredStatuses: [400, 401, 404],
+                  empty: true,
+                },
+                requestOptions,
+              ),
+            check: (input: ExperimentalUsageExperimentalArcProxyCheckInput, requestOptions?: RequestOptions) =>
+              request<ExperimentalUsageExperimentalArcProxyCheckOutput>(
+                {
+                  method: "POST",
+                  path: `/api/experimental/arc-proxy/${encodeURIComponent(input.proxyID)}/check`,
+                  successStatus: 204,
+                  declaredStatuses: [400, 401, 404],
+                  empty: true,
+                },
+                requestOptions,
+              ),
+            traffic: (input: ExperimentalUsageExperimentalArcProxyTrafficInput, requestOptions?: RequestOptions) =>
+              request<ExperimentalUsageExperimentalArcProxyTrafficOutput>(
+                {
+                  method: "GET",
+                  path: `/api/experimental/arc-proxy/traffic/${encodeURIComponent(input.period)}`,
+                  successStatus: 200,
+                  declaredStatuses: [400, 401, 404],
+                  empty: false,
+                },
+                requestOptions,
+              ),
+          },
+        },
       },
       flag: {
         get: (input?: ExperimentalFlagGetInput, requestOptions?: RequestOptions) =>

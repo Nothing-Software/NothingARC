@@ -193,6 +193,21 @@ fn account_row(_app: &App, p: &Pal, account: &Connection, primary: bool, width: 
         .child(body);
     #[cfg(not(target_arch = "wasm32"))]
     if is_codex(account) || is_sharing(account) {
+        let card = if is_codex(account) && super::proxy::supported(_app) {
+            let id = account.id.clone();
+            let name = account.label.clone();
+            let account_id = id.clone();
+            let account_name = name.clone();
+            card.on_secondary_press(move |app: &mut App, _: rune::PointerPress, tx: &mut rune::Tx| {
+                super::proxy::assign(app, tx, &id, &name);
+            }).child(super::action(p, "arc-account-proxy", copy("Proxy", "Прокси"))
+                .key(format!("arc-account-proxy-{account_id}"))
+                .on_press(move |app: &mut App, tx: &mut rune::Tx| {
+                    super::proxy::assign(app, tx, &account_id, &account_name);
+                }))
+        } else {
+            card
+        };
         return card
             .gap(6.0)
             .children(if is_codex(account) {

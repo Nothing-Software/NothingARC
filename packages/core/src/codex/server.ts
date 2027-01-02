@@ -16,6 +16,7 @@ export interface Profile {
   executable: string
   home: string
   store: "keyring" | "default" | "ephemeral"
+  proxy?: string
 }
 
 /** Private stdio connection. Never inherit ARC service credentials or use a project as the working directory. */
@@ -23,7 +24,11 @@ export async function connect(profile: Profile, signal?: AbortSignal) {
   if (!path.isAbsolute(profile.executable) || !path.isAbsolute(profile.home)) throw new Error("Absolute paths required")
   signal?.throwIfAborted()
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !/^(?:CODEX|OPENAI|OPENCODE|ARC|CHATGPT)_/i.test(key)),
+    Object.entries(process.env).filter(
+      ([key]) =>
+        !/^(?:CODEX|OPENAI|OPENCODE|ARC|CHATGPT)_/i.test(key) &&
+        (!profile.proxy || !/^(?:HTTPS?|ALL|NO)_PROXY$/i.test(key)),
+    ),
   )
   const child = spawn(
     profile.executable,
@@ -44,7 +49,11 @@ export async function connect(profile: Profile, signal?: AbortSignal) {
     ],
     {
       cwd: profile.home,
-      env: { ...env, CODEX_HOME: profile.home },
+      env: {
+        ...env,
+        CODEX_HOME: profile.home,
+        ...(profile.proxy ? { HTTP_PROXY: profile.proxy, HTTPS_PROXY: profile.proxy, ALL_PROXY: profile.proxy } : {}),
+      },
       windowsHide: true,
       stdio: ["pipe", "pipe", "ignore"],
     },

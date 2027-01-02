@@ -1,8 +1,10 @@
 import type { UsageLimits } from "@opencode/schema/usage-limits"
 import { Clock, Effect } from "effect"
 import { CodexLimits } from "../codex/limits.js"
+import { CodexProxy } from "../codex/proxy.js"
 import { Config } from "../config.js"
 import type { Credential } from "../credential.js"
+import { Database } from "../database/database.js"
 import { CodexModels } from "../codex/models.js"
 import { Integration } from "../integration.js"
 import { ManagedPolicy } from "../managed-policy.js"
@@ -41,8 +43,18 @@ export const chooseAccount = Effect.fn("ArcSessionAccount.choose")(function* (
   const read = (id: Credential.ID) => CodexLimits.read(id, { model, cache }).pipe(Effect.orElseSucceed(() => null))
   // The common case costs a single fresh read. A desktop snapshot cannot authorize a new request.
   if (previous !== true && accounts.includes(previous)) {
+    const { db } = yield* Database.Service
+    const proxy = yield* CodexProxy.forAccount(previous, db).pipe(
+      Effect.mapError((cause) => new Integration.AuthorizationError({ cause })),
+    )
     const current = yield* read(previous)
     if (bestAccount([current], yield* Clock.currentTimeMillis)) return previous
+    if (proxy && !current)
+      return yield* new Integration.AuthorizationError({
+        cause: new Error(
+          "Auto could not verify quota on the current proxied account. Check its proxy or choose an account explicitly.",
+        ),
+      })
   }
   const readings = yield* Effect.forEach(
     accounts.filter((id) => id !== previous),

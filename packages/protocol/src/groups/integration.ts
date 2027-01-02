@@ -1,5 +1,6 @@
 import { Integration } from "@opencode/schema/integration"
 import { Credential } from "@opencode/schema/credential"
+import { ArcProxy } from "@opencode/schema/arc-proxy"
 import { Location } from "@opencode/schema/location"
 import { Form } from "@opencode/schema/form"
 import { Schema } from "effect"
@@ -111,6 +112,7 @@ export const IntegrationGroup = HttpApiGroup.make("server.integration")
         label: Schema.optional(Schema.String),
         experimental: Schema.optional(
           Schema.Struct({
+            proxyID: Schema.optional(ArcProxy.ID),
             reconnectID: Schema.optional(
               Credential.ID.annotate({
                 description:

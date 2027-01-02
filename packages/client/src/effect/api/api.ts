@@ -32,6 +32,7 @@ import type { Shell } from "@opencode/schema/shell"
 import type { Generate } from "@opencode/schema/generate"
 import type { Provider } from "@opencode/schema/provider"
 import type { Integration } from "@opencode/schema/integration"
+import type { ArcProxy } from "@opencode/schema/arc-proxy"
 import type { Mcp } from "@opencode/schema/mcp"
 import type { PtyTicket } from "@opencode/schema/pty-ticket"
 import type { PermissionSaved } from "@opencode/schema/permission-saved"
@@ -1813,7 +1814,9 @@ export type IntegrationOauthConnectInput = {
   readonly methodID: Integration.MethodID
   readonly answer?: Form.Answer | undefined
   readonly label?: string | undefined
-  readonly experimental?: { readonly reconnectID?: Credential.ID | undefined } | undefined
+  readonly experimental?:
+    | { readonly proxyID?: ArcProxy.ID | undefined; readonly reconnectID?: Credential.ID | undefined }
+    | undefined
 }
 export type IntegrationOauthConnectOutput = {
   readonly location: Location.PublicRef
@@ -3379,10 +3382,86 @@ export type ExperimentalUsageLimitsOperation<E = never> = (
   input?: ExperimentalUsageLimitsInput,
 ) => Effect.Effect<ExperimentalUsageLimitsOutput, E>
 
+export type ExperimentalUsageExperimentalArcProxyListOutput = {
+  readonly profiles: ReadonlyArray<{
+    readonly id: ArcProxy.ID
+    readonly name: string
+    readonly address: string
+    readonly authenticated: boolean
+  }>
+  readonly bindings: ReadonlyArray<{ readonly credentialID: Credential.ID; readonly proxyID: ArcProxy.ID }>
+}
+export type ExperimentalUsageExperimentalArcProxyListOperation<E = never> = () => Effect.Effect<
+  ExperimentalUsageExperimentalArcProxyListOutput,
+  E
+>
+
+export type ExperimentalUsageExperimentalArcProxySaveInput = {
+  readonly id?: ArcProxy.ID | undefined
+  readonly name: string
+  readonly address: string
+  readonly auth?: { readonly username: string; readonly password: string } | null | undefined
+}
+export type ExperimentalUsageExperimentalArcProxySaveOutput = {
+  readonly id: ArcProxy.ID
+  readonly name: string
+  readonly address: string
+  readonly authenticated: boolean
+}
+export type ExperimentalUsageExperimentalArcProxySaveOperation<E = never> = (
+  input: ExperimentalUsageExperimentalArcProxySaveInput,
+) => Effect.Effect<ExperimentalUsageExperimentalArcProxySaveOutput, E>
+
+export type ExperimentalUsageExperimentalArcProxyRemoveInput = { readonly proxyID: ArcProxy.ID }
+export type ExperimentalUsageExperimentalArcProxyRemoveOutput = void
+export type ExperimentalUsageExperimentalArcProxyRemoveOperation<E = never> = (
+  input: ExperimentalUsageExperimentalArcProxyRemoveInput,
+) => Effect.Effect<ExperimentalUsageExperimentalArcProxyRemoveOutput, E>
+
+export type ExperimentalUsageExperimentalArcProxyBindInput = {
+  readonly credentialID: Credential.ID
+  readonly proxyID: ArcProxy.ID | null
+}
+export type ExperimentalUsageExperimentalArcProxyBindOutput = void
+export type ExperimentalUsageExperimentalArcProxyBindOperation<E = never> = (
+  input: ExperimentalUsageExperimentalArcProxyBindInput,
+) => Effect.Effect<ExperimentalUsageExperimentalArcProxyBindOutput, E>
+
+export type ExperimentalUsageExperimentalArcProxyCheckInput = { readonly proxyID: ArcProxy.ID }
+export type ExperimentalUsageExperimentalArcProxyCheckOutput = void
+export type ExperimentalUsageExperimentalArcProxyCheckOperation<E = never> = (
+  input: ExperimentalUsageExperimentalArcProxyCheckInput,
+) => Effect.Effect<ExperimentalUsageExperimentalArcProxyCheckOutput, E>
+
+export type ExperimentalUsageExperimentalArcProxyTrafficInput = { readonly period: "day" | "week" | "month" }
+export type ExperimentalUsageExperimentalArcProxyTrafficOutput = ReadonlyArray<{
+  readonly proxyID: ArcProxy.ID
+  readonly account: string
+  readonly day: string
+  readonly sent: number
+  readonly received: number
+  readonly connected: number
+  readonly failed: number
+  readonly lastConnected: number
+}>
+export type ExperimentalUsageExperimentalArcProxyTrafficOperation<E = never> = (
+  input: ExperimentalUsageExperimentalArcProxyTrafficInput,
+) => Effect.Effect<ExperimentalUsageExperimentalArcProxyTrafficOutput, E>
+
 export interface ExperimentalUsageApi<E = never> {
   readonly codexModels: ExperimentalUsageCodexModelsOperation<E>
   readonly codex: ExperimentalUsageCodexOperation<E>
   readonly limits: ExperimentalUsageLimitsOperation<E>
+  readonly experimental: {
+    readonly arcProxy: {
+      readonly list: ExperimentalUsageExperimentalArcProxyListOperation<E>
+      readonly save: ExperimentalUsageExperimentalArcProxySaveOperation<E>
+      readonly remove: ExperimentalUsageExperimentalArcProxyRemoveOperation<E>
+      readonly bind: ExperimentalUsageExperimentalArcProxyBindOperation<E>
+      readonly check: ExperimentalUsageExperimentalArcProxyCheckOperation<E>
+      readonly traffic: ExperimentalUsageExperimentalArcProxyTrafficOperation<E>
+    }
+  }
 }
 
 export type ExperimentalFlagGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }

@@ -12,6 +12,7 @@ import { Bus } from "@opencode/core/bus"
 import { EventLogger } from "@opencode/core/event-logger"
 import { FileSystemSearch } from "@opencode/core/filesystem/search"
 import { Credential } from "@opencode/core/credential"
+import { CodexProxy } from "@opencode/core/codex/proxy"
 import { SharedCache } from "@opencode/core/shared-cache"
 import { Config } from "@opencode/core/config"
 import { PermissionSaved } from "@opencode/core/permission/saved"
@@ -109,6 +110,7 @@ const applicationServiceNodes = [
   PtyTicket.node,
   BrowserTunnelGateway.node,
   Credential.node,
+  CodexProxy.node,
   SharedCache.node,
   WellKnown.node,
   ServerPairing.node,

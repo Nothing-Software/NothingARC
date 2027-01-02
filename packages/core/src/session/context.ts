@@ -12,6 +12,7 @@ import { CodeModeFile } from "../codemode/file.js"
 import { CodeModeInstructions } from "../codemode/instructions.js"
 import { CodeModeRepl } from "../codemode/repl.js"
 import { CodeModeTool } from "../codemode/tool.js"
+import { CodexProxy } from "../codex/proxy.js"
 import { BlobStore } from "../blob-store.js"
 import { Config } from "../config.js"
 import { Database } from "../database/database.js"
@@ -25,6 +26,7 @@ import { InstructionDiscovery } from "../instruction-discovery.js"
 import { Instructions } from "../instructions/index.js"
 import { AgentInstructions } from "../instructions/agent.js"
 import { InstructionBuiltIns } from "../instructions/builtins.js"
+import { Integration } from "../integration.js"
 import { Location } from "../location.js"
 import { MachineInstructions } from "../machine/instructions.js"
 import { Environments } from "../environments.js"
@@ -36,6 +38,7 @@ import { Tool } from "../tool.js"
 import { modelTools } from "../tool/model-policy.js"
 import { WebSearch } from "../websearch.js"
 import { SessionCwd } from "./cwd.js"
+import { ArcSessionAccount } from "./arc-account.js"
 import { SessionCwdInstructions } from "./cwd-instructions.js"
 import { AgentNotFoundError } from "./error.js"
 import { SessionHistory } from "./history.js"
@@ -125,6 +128,7 @@ const layer = Layer.effect(
     const model = yield* Model.Service
     const db = (yield* Database.Service).db
     const discovery = yield* InstructionDiscovery.Service
+    const integrations = yield* Integration.Service
     const entries = yield* InstructionEntry.Service
     const flags = yield* Flag.Service
     const blobs = yield* BlobStore.Service
@@ -161,9 +165,35 @@ const layer = Layer.effect(
         session.model?.variant === "persistent"
           ? { ...session, model: Model.Ref.make({ id: session.model.id, providerID: session.model.providerID }) }
           : session
+      const current = yield* ArcSessionAccount.TurnAccount
+      const auto = ArcSessionAccount.automatic(session.metadata)
+      const pinned =
+        current === undefined
+          ? (ArcSessionAccount.fixedAccount(session.metadata) ?? (auto === true ? undefined : auto))
+          : current
+      const proxy = pinned
+        ? yield* CodexProxy.forAccount(pinned, db).pipe(Effect.orElseSucceed(() => "unavailable" as const))
+        : undefined
       const primary = yield* resolveModel(titleSession, { kind: "title", agent: agent.id }).pipe(
         Effect.orElseSucceed(() => undefined),
       )
+      // A title contains conversation text. Never send it to the title agent's alternate provider
+      // when the conversation is bound to an account whose proxy is unavailable.
+      if (proxy)
+        return primary?.arcAccount === pinned && primary?.fetch ? { agent, primary, selected: primary } : undefined
+      if (primary?.arcAccount && primary.fetch) return { agent, primary, selected: primary }
+      if (!primary && !pinned) {
+        const selected = yield* models.select(titleSession, model.available).pipe(Effect.orElseSucceed(() => undefined))
+        if (selected?.info.providerID === "openai" || titleSession.model?.providerID === "openai") {
+          if (auto === true) return
+          const connection = yield* integrations.connection.active(Integration.ID.make("openai"))
+          if (
+            connection?.type === "credential" &&
+            (yield* CodexProxy.forAccount(connection.id, db).pipe(Effect.orElseSucceed(() => "unavailable" as const)))
+          )
+            return
+        }
+      }
       const candidate = yield* Effect.gen(function* () {
         if (agent.model) {
           const info = yield* model.get(agent.model.providerID, agent.model.id)
@@ -386,6 +416,7 @@ export const node = makeLocationNode({
     InstructionBuiltIns.node,
     InstructionDiscovery.node,
     InstructionEntry.node,
+    Integration.node,
     Location.node,
     MachineInstructions.node,
     Environments.node,

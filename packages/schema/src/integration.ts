@@ -1,5 +1,7 @@
 export * as Integration from "./integration.js"
 
+import { ArcProxy } from "./arc-proxy.js"
+
 import { Schema } from "effect"
 import { optional } from "./schema.js"
 import { ephemeral, inventory } from "./event.js"
@@ -109,6 +111,7 @@ export class Attempt extends Schema.Class<Attempt>("Integration.Attempt")({
   paste: Schema.optionalKey(Schema.Literal(true)),
   /** A note the provider wants shown while the user signs in, such as terms that apply. */
   notice: Schema.optionalKey(Schema.String),
+  experimental: Schema.optionalKey(Schema.Struct({ browserProxy: ArcProxy.BrowserEndpoint })),
   time: AttemptTime,
 }) {}
 

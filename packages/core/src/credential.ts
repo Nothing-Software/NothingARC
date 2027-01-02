@@ -10,6 +10,9 @@ import { Bus } from "./bus.js"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { EffectFlock } from "@opencode/util/effect-flock"
 import { CredentialTable } from "./credential/sql.js"
+import type { ArcProxy } from "@opencode/schema/arc-proxy"
+import { ArcProxyBindingTable } from "./codex/proxy/sql.js"
+import { CodexProxy } from "./codex/proxy.js"
 import { ErrorSummary } from "./util/error-summary.js"
 
 export const ID = Credential.ID
@@ -88,6 +91,8 @@ export interface Interface {
     readonly activate?: boolean
     /** Match a verified registration under the write transaction, retaining its ID, selection and label. */
     readonly reuse?: (saved: readonly Info[]) => Info | undefined
+    readonly arcProxyID?: ArcProxy.ID | null
+    readonly reconnect?: boolean
   }) => Effect.Effect<Info>
   /** Selects a stored credential for its integration. */
   readonly activate: (id: ID) => Effect.Effect<void>
@@ -146,6 +151,23 @@ const layer = Layer.effect(
         yield* deactivateAll(tx, integrationID)
         yield* tx.update(CredentialTable).set({ active: true }).where(eq(CredentialTable.id, id)).run()
       })
+    const bindOnRegistration = Effect.fnUntraced(function* (
+      tx: Transaction,
+      saved: ID,
+      proxyID: ArcProxy.ID | null | undefined,
+      reconnect: boolean,
+    ) {
+      if (proxyID === undefined) return
+      const current = yield* tx
+        .select({ id: ArcProxyBindingTable.proxy_id })
+        .from(ArcProxyBindingTable)
+        .where(eq(ArcProxyBindingTable.credential_id, saved))
+        .get()
+      if ((current || reconnect) && (current?.id ?? null) !== proxyID)
+        throw new Error("The saved account uses a different proxy. Start sign-in again from its account card.")
+      if (proxyID && !current)
+        yield* tx.insert(ArcProxyBindingTable).values({ credential_id: saved, proxy_id: proxyID }).run()
+    })
     const logFailure =
       (message: string, fields: Record<string, unknown>) =>
       <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -237,6 +259,7 @@ const layer = Layer.effect(
                   .all()
                 const existing = input.reuse(storedRows(saved))
                 if (existing) {
+                  yield* bindOnRegistration(tx, existing.id, input.arcProxyID, input.reconnect === true)
                   yield* tx
                     .update(CredentialTable)
                     .set({ value: credential.value })
@@ -261,6 +284,7 @@ const layer = Layer.effect(
                   active: activate,
                 })
                 .run()
+              yield* bindOnRegistration(tx, credential.id, input.arcProxyID, false)
               return { saved: credential, activated: activate }
             }),
           )
@@ -370,6 +394,7 @@ const layer = Layer.effect(
           )
           .pipe(logFailure("credential remove failed", { credentialID: id }))
         if (!removed) return
+        CodexProxy.invalidate(db, { credentialID: id })
         yield* Effect.logInfo("credential removed", {
           credentialID: id,
           integrationID: removed.integrationID,

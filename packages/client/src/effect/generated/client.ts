@@ -403,6 +403,17 @@ import type {
   ExperimentalUsageCodexOutput,
   ExperimentalUsageLimitsInput,
   ExperimentalUsageLimitsOutput,
+  ExperimentalUsageExperimentalArcProxyListOutput,
+  ExperimentalUsageExperimentalArcProxySaveInput,
+  ExperimentalUsageExperimentalArcProxySaveOutput,
+  ExperimentalUsageExperimentalArcProxyRemoveInput,
+  ExperimentalUsageExperimentalArcProxyRemoveOutput,
+  ExperimentalUsageExperimentalArcProxyBindInput,
+  ExperimentalUsageExperimentalArcProxyBindOutput,
+  ExperimentalUsageExperimentalArcProxyCheckInput,
+  ExperimentalUsageExperimentalArcProxyCheckOutput,
+  ExperimentalUsageExperimentalArcProxyTrafficInput,
+  ExperimentalUsageExperimentalArcProxyTrafficOutput,
   ExperimentalFlagGetInput,
   ExperimentalFlagGetOutput,
   ConfigGetInput,
@@ -2563,10 +2574,60 @@ const EndpointExperimentalUsageLimits = (raw: RawClient["server.usage"]) => (inp
     raw["usage.limits"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
   )
 
+const EndpointExperimentalUsageExperimentalArcProxyList = (raw: RawClient["server.usage"]) => () =>
+  preserveEffect<ExperimentalUsageExperimentalArcProxyListOutput>()(
+    raw["usage.proxy.list"]({}).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalUsageExperimentalArcProxySave =
+  (raw: RawClient["server.usage"]) => (input: ExperimentalUsageExperimentalArcProxySaveInput) =>
+    preserveEffect<ExperimentalUsageExperimentalArcProxySaveOutput>()(
+      raw["usage.proxy.save"]({
+        payload: { id: input["id"], name: input["name"], address: input["address"], auth: input["auth"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalUsageExperimentalArcProxyRemove =
+  (raw: RawClient["server.usage"]) => (input: ExperimentalUsageExperimentalArcProxyRemoveInput) =>
+    preserveEffect<ExperimentalUsageExperimentalArcProxyRemoveOutput>()(
+      raw["usage.proxy.remove"]({ params: { proxyID: input["proxyID"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalUsageExperimentalArcProxyBind =
+  (raw: RawClient["server.usage"]) => (input: ExperimentalUsageExperimentalArcProxyBindInput) =>
+    preserveEffect<ExperimentalUsageExperimentalArcProxyBindOutput>()(
+      raw["usage.proxy.bind"]({
+        params: { credentialID: input["credentialID"] },
+        payload: { proxyID: input["proxyID"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalUsageExperimentalArcProxyCheck =
+  (raw: RawClient["server.usage"]) => (input: ExperimentalUsageExperimentalArcProxyCheckInput) =>
+    preserveEffect<ExperimentalUsageExperimentalArcProxyCheckOutput>()(
+      raw["usage.proxy.check"]({ params: { proxyID: input["proxyID"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalUsageExperimentalArcProxyTraffic =
+  (raw: RawClient["server.usage"]) => (input: ExperimentalUsageExperimentalArcProxyTrafficInput) =>
+    preserveEffect<ExperimentalUsageExperimentalArcProxyTrafficOutput>()(
+      raw["usage.proxy.traffic"]({ params: { period: input["period"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
 const adaptGroupExperimentalUsage = (raw: RawClient["server.usage"]) => ({
   codexModels: EndpointExperimentalUsageCodexModels(raw),
   codex: EndpointExperimentalUsageCodex(raw),
   limits: EndpointExperimentalUsageLimits(raw),
+  experimental: {
+    arcProxy: {
+      list: EndpointExperimentalUsageExperimentalArcProxyList(raw),
+      save: EndpointExperimentalUsageExperimentalArcProxySave(raw),
+      remove: EndpointExperimentalUsageExperimentalArcProxyRemove(raw),
+      bind: EndpointExperimentalUsageExperimentalArcProxyBind(raw),
+      check: EndpointExperimentalUsageExperimentalArcProxyCheck(raw),
+      traffic: EndpointExperimentalUsageExperimentalArcProxyTraffic(raw),
+    },
+  },
 })
 
 const EndpointExperimentalFlagGet = (raw: RawClient["server.flag"]) => (input?: ExperimentalFlagGetInput) =>

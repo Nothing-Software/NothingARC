@@ -720,7 +720,7 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
 /// chrome while binding directly to the non-`Clone` `SecretInput` via `rune::secret_input` and
 /// `El::on_secret_edit`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn secret_field(
+pub(crate) fn secret_field(
     k: &rune_kit::Kit,
     selection: rune::SelectionStyle,
     secret: &SecretInput,

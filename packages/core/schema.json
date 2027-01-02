@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "31328d57-9368-4733-a5fb-37f9ae814dda",
-  "prevIds": ["84cdee43-fdf1-4e5d-a919-5e126244029f"],
+  "id": "7ba8ffa1-b1e1-4032-8e10-bb2136a6e166",
+  "prevIds": ["31328d57-9368-4733-a5fb-37f9ae814dda"],
   "ddl": [
     {
       "name": "account_state",
@@ -38,6 +38,18 @@
     },
     {
       "name": "codemode_repl_session",
+      "entityType": "tables"
+    },
+    {
+      "name": "arc_proxy_binding",
+      "entityType": "tables"
+    },
+    {
+      "name": "arc_proxy",
+      "entityType": "tables"
+    },
+    {
+      "name": "arc_proxy_traffic",
       "entityType": "tables"
     },
     {
@@ -933,6 +945,146 @@
       "name": "time_updated",
       "entityType": "columns",
       "table": "codemode_repl_session"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "credential_id",
+      "entityType": "columns",
+      "table": "arc_proxy_binding"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "proxy_id",
+      "entityType": "columns",
+      "table": "arc_proxy_binding"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "arc_proxy"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "name",
+      "entityType": "columns",
+      "table": "arc_proxy"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "address",
+      "entityType": "columns",
+      "table": "arc_proxy"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "protected_auth",
+      "entityType": "columns",
+      "table": "arc_proxy"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "proxy_id",
+      "entityType": "columns",
+      "table": "arc_proxy_traffic"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "account",
+      "entityType": "columns",
+      "table": "arc_proxy_traffic"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "day",
+      "entityType": "columns",
+      "table": "arc_proxy_traffic"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "sent",
+      "entityType": "columns",
+      "table": "arc_proxy_traffic"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "received",
+      "entityType": "columns",
+      "table": "arc_proxy_traffic"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "connected",
+      "entityType": "columns",
+      "table": "arc_proxy_traffic"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "failed",
+      "entityType": "columns",
+      "table": "arc_proxy_traffic"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "last_connected",
+      "entityType": "columns",
+      "table": "arc_proxy_traffic"
     },
     {
       "type": "text",
@@ -2968,6 +3120,39 @@
       "table": "codemode_repl_session"
     },
     {
+      "columns": ["credential_id"],
+      "tableTo": "credential",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "name": "fk_arc_proxy_binding_credential_id_credential_id_fk",
+      "entityType": "fks",
+      "table": "arc_proxy_binding"
+    },
+    {
+      "columns": ["proxy_id"],
+      "tableTo": "arc_proxy",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "RESTRICT",
+      "nameExplicit": false,
+      "name": "fk_arc_proxy_binding_proxy_id_arc_proxy_id_fk",
+      "entityType": "fks",
+      "table": "arc_proxy_binding"
+    },
+    {
+      "columns": ["proxy_id"],
+      "tableTo": "arc_proxy",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "name": "fk_arc_proxy_traffic_proxy_id_arc_proxy_id_fk",
+      "entityType": "fks",
+      "table": "arc_proxy_traffic"
+    },
+    {
       "columns": ["project_id"],
       "tableTo": "project",
       "columnsTo": ["id"],
@@ -3191,6 +3376,13 @@
       "table": "codemode_repl_blob_ref"
     },
     {
+      "columns": ["proxy_id", "account", "day"],
+      "nameExplicit": false,
+      "name": "arc_proxy_traffic_pk",
+      "entityType": "pks",
+      "table": "arc_proxy_traffic"
+    },
+    {
       "columns": ["project_id", "directory"],
       "nameExplicit": false,
       "name": "project_directory_pk",
@@ -3286,6 +3478,20 @@
       "nameExplicit": false,
       "name": "codemode_repl_session_pk",
       "table": "codemode_repl_session",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["credential_id"],
+      "nameExplicit": false,
+      "name": "arc_proxy_binding_pk",
+      "table": "arc_proxy_binding",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "arc_proxy_pk",
+      "table": "arc_proxy",
       "entityType": "pks"
     },
     {

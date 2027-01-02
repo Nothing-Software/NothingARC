@@ -76,6 +76,7 @@ mod native {
         tab.preview.is_none()
             && tab.preview_spec.is_none()
             && matches!(tab.context, ContextKind::Default | ContextKind::RemoteServer { .. })
+            && !remote_server_id(&tab.context).is_some_and(|id| id.starts_with(browser_pane::ARC_LOGIN_PARTITION))
             && browser_pane::destination_origin(&tab.url).is_some()
     }
 

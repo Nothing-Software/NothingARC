@@ -95,6 +95,7 @@ pub use cookies::{
     ImportResult, ProfileEvent, ProfileSite, SiteList, SiteListOrder,
 };
 pub use protocol::CursorKind;
+pub const ARC_LOGIN_PARTITION: &str = "arc-proxy-login:";
 pub use protocol::{
     AuthChallenge, ContextKind, ContextMenuCommand, CookieSameSite, DialogKind, DownloadFile,
     DownloadSaveRequest, DownloadState, ExtensionActionSnapshot, ExtensionMenuGroup,

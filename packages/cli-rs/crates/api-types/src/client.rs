@@ -2610,6 +2610,66 @@ pub fn experimental_usage_limits(input: &ExperimentalUsageLimitsInput) -> Call<E
     call
 }
 
+/// `GET /api/experimental/arc-proxy` (`experimental.arcProxy.list`)
+pub fn experimental_usage_experimental_arc_proxy_list() -> Call<ExperimentalUsageExperimentalArcProxyListOutput> {
+    Call::new("GET", "/api/experimental/arc-proxy".to_owned(), Reply::Json, 200, &[400, 401, 404])
+}
+
+/// `POST /api/experimental/arc-proxy` (`experimental.arcProxy.save`)
+pub fn experimental_usage_experimental_arc_proxy_save(
+    input: &ExperimentalUsageExperimentalArcProxySaveInput,
+) -> Call<ExperimentalUsageExperimentalArcProxySaveOutput> {
+    let mut call = Call::new("POST", "/api/experimental/arc-proxy".to_owned(), Reply::Json, 200, &[400, 401, 404]);
+    call.object();
+    if let Some(value) = &input.id {
+        call.field("id", value);
+    }
+    call.field("name", &input.name);
+    call.field("address", &input.address);
+    if let Some(value) = &input.auth {
+        call.field("auth", value);
+    }
+    call
+}
+
+/// `DELETE /api/experimental/arc-proxy/:proxyID` (`experimental.arcProxy.remove`)
+pub fn experimental_usage_experimental_arc_proxy_remove(
+    input: &ExperimentalUsageExperimentalArcProxyRemoveInput,
+) -> Call<()> {
+    let mut call = Call::new("DELETE", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/arc-proxy/{}", call.param(&input.proxy_id));
+    call
+}
+
+/// `PUT /api/experimental/arc-proxy/account/:credentialID` (`experimental.arcProxy.bind`)
+pub fn experimental_usage_experimental_arc_proxy_bind(
+    input: &ExperimentalUsageExperimentalArcProxyBindInput,
+) -> Call<()> {
+    let mut call = Call::new("PUT", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/arc-proxy/account/{}", call.param(&input.credential_id));
+    call.object();
+    call.field("proxyID", &input.proxy_id);
+    call
+}
+
+/// `POST /api/experimental/arc-proxy/:proxyID/check` (`experimental.arcProxy.check`)
+pub fn experimental_usage_experimental_arc_proxy_check(
+    input: &ExperimentalUsageExperimentalArcProxyCheckInput,
+) -> Call<()> {
+    let mut call = Call::new("POST", String::new(), Reply::Empty, 204, &[400, 401, 404]);
+    call.path = format!("/api/experimental/arc-proxy/{}/check", call.param(&input.proxy_id));
+    call
+}
+
+/// `GET /api/experimental/arc-proxy/traffic/:period` (`experimental.arcProxy.traffic`)
+pub fn experimental_usage_experimental_arc_proxy_traffic(
+    input: &ExperimentalUsageExperimentalArcProxyTrafficInput,
+) -> Call<ExperimentalUsageExperimentalArcProxyTrafficOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Json, 200, &[400, 401, 404]);
+    call.path = format!("/api/experimental/arc-proxy/traffic/{}", call.param(&input.period));
+    call
+}
+
 /// `GET /api/experimental/flag` (`get`)
 pub fn experimental_flag_get(input: &ExperimentalFlagGetInput) -> Call<ExperimentalFlagGetOutput> {
     let mut call = Call::new("GET", "/api/experimental/flag".to_owned(), Reply::Json, 200, &[400, 401, 404]);
@@ -3968,6 +4028,43 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         })()),
         "experimental.usage.limits" => Some((|| {
             Ok(experimental_usage_limits(&ExperimentalUsageLimitsInput { location: field(input, "location")? }).cast())
+        })()),
+        "experimental.usage.experimental.arcProxy.list" => {
+            Some((|| Ok(experimental_usage_experimental_arc_proxy_list().cast()))())
+        }
+        "experimental.usage.experimental.arcProxy.save" => Some((|| {
+            Ok(experimental_usage_experimental_arc_proxy_save(&ExperimentalUsageExperimentalArcProxySaveInput {
+                id: field(input, "id")?,
+                name: field(input, "name")?,
+                address: field(input, "address")?,
+                auth: field(input, "auth")?,
+            })
+            .cast())
+        })()),
+        "experimental.usage.experimental.arcProxy.remove" => Some((|| {
+            Ok(experimental_usage_experimental_arc_proxy_remove(&ExperimentalUsageExperimentalArcProxyRemoveInput {
+                proxy_id: field(input, "proxyID")?,
+            })
+            .cast())
+        })()),
+        "experimental.usage.experimental.arcProxy.bind" => Some((|| {
+            Ok(experimental_usage_experimental_arc_proxy_bind(&ExperimentalUsageExperimentalArcProxyBindInput {
+                credential_id: field(input, "credentialID")?,
+                proxy_id: field(input, "proxyID")?,
+            })
+            .cast())
+        })()),
+        "experimental.usage.experimental.arcProxy.check" => Some((|| {
+            Ok(experimental_usage_experimental_arc_proxy_check(&ExperimentalUsageExperimentalArcProxyCheckInput {
+                proxy_id: field(input, "proxyID")?,
+            })
+            .cast())
+        })()),
+        "experimental.usage.experimental.arcProxy.traffic" => Some((|| {
+            Ok(experimental_usage_experimental_arc_proxy_traffic(&ExperimentalUsageExperimentalArcProxyTrafficInput {
+                period: field(input, "period")?,
+            })
+            .cast())
         })()),
         "experimental.flag.get" => Some((|| {
             Ok(experimental_flag_get(&ExperimentalFlagGetInput { location: field(input, "location")? }).cast())

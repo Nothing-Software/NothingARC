@@ -114,6 +114,18 @@ OPENCODE_DESKTOP_CLI_DEV="$(cd ../cli && pwd)" target/debug/opencode-desktop --l
 
 Development builds without the bundle can still read the current external Codex profile via `ARC_CODEX_EXECUTABLE`. This fallback does not receive ARC's OAuth grant.
 
+### Codex account proxies
+
+On the local ARC server, open **Accounts and usage → Proxies** to save an HTTP CONNECT proxy. Right-click a Codex account and choose a saved proxy, or choose **No proxy** to use the normal connection. Existing accounts start without an assignment. A proxy cannot be deleted while accounts use it. Windows protects saved proxy passwords with the operating system's user-scoped credential protection. Use an `https://` proxy address if the link to the proxy itself must be encrypted.
+
+Use **Connect Codex** on a saved proxy to sign in through it, or **Sign in through assigned proxy** on an existing account. ARC uses the Codex device-code flow in an isolated embedded browser. Device-code sign-in must be enabled for the account or workspace. OAuth requests, token renewal, model requests (including prompts, history and attachments), the model catalog, and the bundled Codex quota reader use the account's route. Model streaming uses HTTP for assigned accounts. If an assigned proxy fails, ARC will not retry that request directly. An assignment change applies to new requests; changing an existing assignment also closes that proxy's active tunnels for the account.
+
+**Traffic** shows sent/received tunnel bytes, connections and tunnel errors for today, the last seven days or the last 30 days (UTC), by proxy and Codex account. Sign-ins before an account exists and connectivity checks have their own row. The counters include TLS tunnel data but not underlying TCP overhead or the corporate proxy's own accounting. No request or response bodies are stored for the dashboard.
+
+An account assignment applies to Codex traffic. For a company policy that requires every process on the workstation to use a proxy, configure the operating system or corporate gateway to deny direct external egress, including that of plugins, terminal commands, remote MCP services and updaters. Deploy ARC and the embedded browser ahead of time on restricted machines. Only assign a proxy from a trusted source; ARC's account feature does not configure the workstation firewall.
+
+Before deploying, verify two accounts against two proxies in an isolated ARC profile. Complete device sign-in, send a prompt with an attachment, and refresh the quota for each. Stop proxy A and confirm A cannot continue while B still works. Confirm a third account explicitly set to **No proxy** still works wherever the workstation policy permits it. Compare the traffic dashboard with the proxy logs and check that the host emitted no direct connections for the assigned accounts.
+
 ## Codex App Server experiment
 
 The [adapter](../packages/core/script/arc-codex/adapter.ts) is isolated from production chat routing. To inspect an already authenticated profile, set `ARC_PROBE_BIN` to the absolute path of the standalone App Server and `ARC_PROBE_HOME` to its absolute Codex home. Run `bun script/arc-codex/probe.ts` from `packages/core`. It defaults to keyring storage. Use `--default-store` for a profile configured by Codex itself. Add `--chat` only to send a fixed prompt that consumes model quota.

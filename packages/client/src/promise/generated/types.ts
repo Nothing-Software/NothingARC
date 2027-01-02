@@ -522,6 +522,8 @@ export type WebSearchResult = { url: string; title?: string; content?: string; t
 
 export type UsageLimitsMeter = { percent: number; limited: boolean; resetsAt: number }
 
+export type ArcProxyID = string
+
 export type ConfigModelShort = string
 
 export type McpProtocol = "legacy" | "auto" | "2026-07-28"
@@ -1102,6 +1104,9 @@ export type IntegrationAttempt = {
   mode: "auto" | "code"
   paste?: true
   notice?: string
+  experimental?: {
+    browserProxy: { host: "127.0.0.1"; port: number; username: string; password: string; realm: string }
+  }
   time: { created: number; expires: number }
 }
 
@@ -4931,7 +4936,9 @@ export type IntegrationOauthConnectInput = {
   readonly methodID: string
   readonly answer?: { readonly [x: string]: string | number | boolean | ReadonlyArray<string> } | undefined
   readonly label?: string | undefined
-  readonly experimental?: { readonly reconnectID?: string | undefined } | undefined
+  readonly experimental?:
+    | { readonly proxyID?: string | undefined; readonly reconnectID?: string | undefined }
+    | undefined
 }
 
 export type IntegrationOauthConnectOutput = { location: LocationPublicRef; data: IntegrationAttempt }
@@ -5954,6 +5961,53 @@ export type ExperimentalUsageLimitsInput = {
 }
 
 export type ExperimentalUsageLimitsOutput = { location: LocationPublicRef; data: UsageLimitsInfo | null }
+
+export type ExperimentalUsageExperimentalArcProxyListOutput = {
+  profiles: Array<{ id: ArcProxyID; name: string; address: string; authenticated: boolean }>
+  bindings: Array<{ credentialID: CredentialID; proxyID: ArcProxyID }>
+}
+
+export type ExperimentalUsageExperimentalArcProxySaveInput = {
+  readonly id?: string | undefined
+  readonly name: string
+  readonly address: string
+  readonly auth?: { readonly username: string; readonly password: string } | null | undefined
+}
+
+export type ExperimentalUsageExperimentalArcProxySaveOutput = {
+  id: ArcProxyID
+  name: string
+  address: string
+  authenticated: boolean
+}
+
+export type ExperimentalUsageExperimentalArcProxyRemoveInput = { readonly proxyID: string }
+
+export type ExperimentalUsageExperimentalArcProxyRemoveOutput = void
+
+export type ExperimentalUsageExperimentalArcProxyBindInput = {
+  readonly credentialID: string
+  readonly proxyID: string | null
+}
+
+export type ExperimentalUsageExperimentalArcProxyBindOutput = void
+
+export type ExperimentalUsageExperimentalArcProxyCheckInput = { readonly proxyID: string }
+
+export type ExperimentalUsageExperimentalArcProxyCheckOutput = void
+
+export type ExperimentalUsageExperimentalArcProxyTrafficInput = { readonly period: "day" | "week" | "month" }
+
+export type ExperimentalUsageExperimentalArcProxyTrafficOutput = Array<{
+  proxyID: ArcProxyID
+  account: string
+  day: string
+  sent: number
+  received: number
+  connected: number
+  failed: number
+  lastConnected: number
+}>
 
 export type ExperimentalFlagGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 
