@@ -527,6 +527,9 @@ pub fn run_native() {
         rune::handoff::shed_pca_compat_layers();
         rune::handoff::leave_install_folder();
     }
+    // The supervisor must finish the swap before the app opens its profile or starts the CLI.
+    #[cfg(any(windows, target_os = "macos"))]
+    updater::apply_if_asked();
     // Configure mimalloc on Linux before any `run_native` helper allocates on the main thread so
     // initial small pages commit in 16 KiB steps on demand (no-op on Windows/macOS system heaps).
     commit_pages_on_demand();

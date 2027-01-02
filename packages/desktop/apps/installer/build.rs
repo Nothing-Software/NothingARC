@@ -52,7 +52,8 @@ fn main() {
     let icon = dir.join(icon);
     let manifest = dir.join("setup.manifest");
     let description = format!("{title} Setup");
-    let resources = win_install::resources::Resources::new(&icon, &manifest, file_name, &version).names(&description, &title, win_install::PUBLISHER);
+    let numeric = version.strip_prefix('f').unwrap_or(&version);
+    let resources = win_install::resources::Resources::new(&icon, &manifest, file_name, numeric).names(&description, &title, win_install::PUBLISHER);
     if let Err(e) = win_install::resources::embed(&resources) {
         panic!("{e}");
     }

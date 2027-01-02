@@ -19,6 +19,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -28,6 +29,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 // Exact target-to-npm-package table from packages/desktop/script/utils.ts:17-54.
 const CLI_BINARIES = {
@@ -236,6 +238,17 @@ async function main() {
   }
 
   const localBin = process.env.OPENCODE_RUNE_CLI_BIN?.trim();
+  // The upstream npm CLI doesn't implement ARC's account bindings or per-account quota API.
+  if (args.arc === "1" && !localBin) {
+    const dir = fileURLToPath(new URL(`../../cli/dist/cli-${target}/`, import.meta.url));
+    const binary = join(dir, "bin", spec.bin);
+    if (!existsSync(binary)) {
+      throw new Error(`Build the ARC CLI for ${target} in packages/cli or set OPENCODE_RUNE_CLI_BIN to that build.`);
+    }
+    const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    stageBinary(binary, destDir, spec, manifest.version);
+    return;
+  }
   if (localBin) {
     if (!existsSync(localBin)) {
       throw new Error(`OPENCODE_RUNE_CLI_BIN does not exist: ${localBin}`);
