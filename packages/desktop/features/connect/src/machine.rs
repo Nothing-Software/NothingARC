@@ -84,6 +84,7 @@ pub struct Sel {
     pub catalog: Rc<Catalog>,
     pub method: usize,
     pub answer: Option<Answer>,
+    pub reconnect: Option<String>,
 }
 
 impl Sel {
@@ -169,7 +170,7 @@ impl Event {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Load { attempt: u32 },
-    Start { attempt: u32, method: Method, answer: Option<Answer> },
+    Start { attempt: u32, method: Method, answer: Option<Answer>, reconnect: Option<String> },
     OpenBrowser { attempt_id: String, url: String },
     FormOpenBrowser { attempt: u32, browser: u32, url: String },
     Poll { attempt: u32, signin: Signin, delay: bool },
@@ -220,7 +221,7 @@ pub fn transition(state: &State, event: Event) -> Transition {
     }
     match state {
         State::Loading { attempt } => match event {
-            Event::Loaded { catalog, manual, .. } if !manual && catalog.methods.len() == 1 => select(Rc::new(catalog), 0, attempt + 1, None),
+            Event::Loaded { catalog, manual, .. } if !manual && catalog.methods.len() == 1 => select(Rc::new(catalog), 0, attempt + 1, None, None),
             Event::Loaded { catalog, .. } => (State::Choosing { attempt: *attempt, catalog: Rc::new(catalog) }, vec![]),
             _ => same(state, vec![]),
         },
@@ -240,7 +241,7 @@ fn after_load(state: &State, event: Event) -> Transition {
         if index >= catalog.methods.len() {
             return same(state, vec![]);
         }
-        let (next, effects) = select(catalog, index, at + 1, None);
+        let (next, effects) = select(catalog, index, at + 1, None, None);
         return (next, [cleanup(state), effects].concat());
     }
     let State::Choosing { .. } = state else { return selected(state, event, catalog, at) };
@@ -312,7 +313,7 @@ fn selected(state: &State, event: Event, catalog: Rc<Catalog>, at: u32) -> Trans
                 poll(&s.at(s.attempt + 1), next)
             }
             // The form was answered, so a retry goes straight back to the server.
-            (Event::Retry, Retry::Start) => select(catalog, s.method, at + 1, Some(s.answer.clone().unwrap_or_default())),
+            (Event::Retry, Retry::Start) => select(catalog, s.method, at + 1, Some(s.answer.clone().unwrap_or_default()), s.reconnect.clone()),
             _ => same(state, vec![]),
         },
         _ => {
@@ -407,29 +408,37 @@ pub fn authorizing(state: &State) -> bool {
     authorization(state).is_some() && matches!(state, State::Waiting(..) | State::Entering(..) | State::Submitting(..) | State::Refreshing(..))
 }
 
-fn select(catalog: Rc<Catalog>, index: usize, attempt: u32, answer: Option<Answer>) -> Transition {
+pub(crate) fn reconnect(state: &State, account: String, method_id: &str) -> Option<Transition> {
+    let State::Choosing { catalog, attempt } = state else { return None };
+    let index = catalog.methods.iter().position(|method| {
+        method.kind == MethodKind::Oauth && method.id.as_deref() == Some(method_id)
+    })?;
+    Some(select(catalog.clone(), index, attempt + 1, None, Some(account)))
+}
+
+fn select(catalog: Rc<Catalog>, index: usize, attempt: u32, answer: Option<Answer>, reconnect: Option<String>) -> Transition {
     let method = catalog.methods[index].clone();
     // An answered form already holds its hidden fields' defaults; one with nothing to ask answers itself.
     let created = if answer.is_some() || method.kind == MethodKind::Command { None } else { Some(form::create(&method.form)) };
     let resolved = match (answer, created) {
-        (_, Some(form::State::Active(f))) => return (State::Form(Sel { attempt, catalog, method: index, answer: None }, *f), vec![]),
+        (_, Some(form::State::Active(f))) => return (State::Form(Sel { attempt, catalog, method: index, answer: None, reconnect }, *f), vec![]),
         (Some(a), _) => a,
         (None, Some(form::State::Completed(a))) => a,
         (None, None) => Answer::new(),
     };
     let answer = (!resolved.is_empty()).then_some(resolved);
-    let s = Sel { attempt, catalog, method: index, answer: answer.clone() };
+    let s = Sel { attempt, catalog, method: index, answer: answer.clone(), reconnect: reconnect.clone() };
     if method.kind == MethodKind::Key {
         return (State::Entering(s, Signin::Key(method), None), vec![]);
     }
-    (State::Starting(s), vec![Effect::Start { attempt, method, answer }])
+    (State::Starting(s), vec![Effect::Start { attempt, method, answer, reconnect }])
 }
 
 fn form_step(s: &Sel, f: &form::Form, input: form::Input) -> Transition {
     let (next, open) = form::transition(f, input);
     match next {
         None => (State::Form(s.clone(), f.clone()), vec![]),
-        Some(form::State::Completed(answer)) => select(s.catalog.clone(), s.method, s.attempt + 1, Some(answer)),
+        Some(form::State::Completed(answer)) => select(s.catalog.clone(), s.method, s.attempt + 1, Some(answer), s.reconnect.clone()),
         Some(form::State::Active(next)) => {
             let effects = open.into_iter().map(|o| Effect::FormOpenBrowser { attempt: s.attempt, browser: o.attempt, url: o.url }).collect();
             (State::Form(s.clone(), *next), effects)

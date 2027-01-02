@@ -70,7 +70,7 @@ pub(super) fn entries<'a>(
 
     let mut recent: Vec<Row<'a>> = Vec::new();
     for key in &pk.preset_menu.recent {
-        let Some(model) = pk.catalog.models.find_key(key).filter(|m| !m.is_speed()) else { continue };
+        let Some(model) = pk.catalog.models.find_key(key).filter(|m| !m.is_speed() && pk.allowed(m)) else { continue };
         let in_use = now.as_ref().is_some_and(|now| now.key() == *key);
         // Starred since the menu opened, it has moved up to Favorites. The model in use stays
         // while no favorite is it at this effort and speed, as Desktop keeps a row for it.
@@ -83,6 +83,9 @@ pub(super) fn entries<'a>(
             && let Some(now) = &now
         {
             row.preset = now.clone();
+        }
+        if row.preset.speed.is_some() && pk.speed_model_key(key, row.preset.speed.as_deref()).is_none() {
+            continue;
         }
         recent.push(row);
     }

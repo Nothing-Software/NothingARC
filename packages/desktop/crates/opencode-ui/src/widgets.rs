@@ -206,7 +206,7 @@ pub enum DialogKind { Form, List }
 
 pub fn dialog_card(p: &Pal, kind: DialogKind) -> El {
     let fill = match kind { DialogKind::Form => p.layer1, DialogKind::List => p.bg_base };
-    col().role("dialog").radius(12.0).fill(fill).elevate(p.overlay)
+    col().role("dialog").radius(crate::style::SURFACE_RADIUS).fill(fill).elevate(p.overlay)
         .motion(rune::Spring::NONE)
 }
 
@@ -223,7 +223,7 @@ pub fn danger_surface(p: &Pal, button: El) -> El {
 /// lay `--submit-hover` and `overlay-contrast-pressed` over it. Without anything to send it
 /// is disabled: the same button at 40% (`submit.css:74-80`), with no hover.
 pub fn submit_button(p: &Pal, live: bool) -> El {
-    submit_surface(el().key("submit").role("button").size(28.0, 28.0).radius(6.0).center(), p, live)
+    submit_surface(el().key("submit").role("button").size(28.0, 28.0).radius(crate::style::CONTROL_RADIUS).center(), p, live)
 }
 
 /// Foreground ink for [`submit_button`] / [`submit_surface`] against `surface`: blends to 40%

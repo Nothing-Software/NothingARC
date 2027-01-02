@@ -1165,6 +1165,9 @@
                       }
                     ]
                   },
+                  "arcPinPrimaryChatGPT": {
+                    "type": "boolean"
+                  },
                   "location": {
                     "anyOf": [
                       {
@@ -2273,6 +2276,190 @@
                   }
                 },
                 "required": ["model"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/experimental/session/arc-account/migrate": {
+      "post": {
+        "tags": ["session"],
+        "operationId": "experimental.session.migrateArcAccount",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "ArcAccountMigrationResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArcAccountMigrationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Experimental: may change without compatibility guarantees. Omit confirm to preview all chats pinned to the source, including archived chats. Send the returned revision as confirm to move exactly that set atomically.",
+        "summary": "Preview or move ARC chat bindings to Codex",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "$ref": "#/components/schemas/Credential.ID"
+                  },
+                  "target": {
+                    "$ref": "#/components/schemas/Credential.ID"
+                  },
+                  "confirm": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["source", "target"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/session/{sessionID}/arc-account": {
+      "put": {
+        "tags": ["session"],
+        "operationId": "session.arcAccount",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SessionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Pin a credential or pass null to follow the primary. With null, experimental.auto opts this chat into automatic selection across connected Codex accounts. Changes apply to the next response. Experimental: may change without compatibility guarantees.",
+        "summary": "Select the ARC account for a chat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "accountID": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/Credential.ID"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "experimental": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "auto": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["accountID"],
                 "additionalProperties": false
               }
             }
@@ -7730,6 +7917,29 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "experimental": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "reconnectID": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/Credential.ID_1"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": ["methodID"],
@@ -11754,6 +11964,7 @@
                     "models-dev.refreshed",
                     "credential.updated",
                     "credential.switched",
+                    "experimental.arc.account.updated",
                     "integration.updated",
                     "provider.updated",
                     "model.updated",
@@ -11871,6 +12082,7 @@
                           "models-dev.refreshed",
                           "credential.updated",
                           "credential.switched",
+                          "experimental.arc.account.updated",
                           "integration.updated",
                           "provider.updated",
                           "model.updated",
@@ -19620,6 +19832,210 @@
         }
       }
     },
+    "/api/experimental/usage/codex-models": {
+      "get": {
+        "tags": ["usage"],
+        "operationId": "experimental.usage.codexModels",
+        "parameters": [
+          {
+            "name": "location",
+            "in": "query",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "directory": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Absolute path of the directory."
+                }
+              },
+              "additionalProperties": false
+            },
+            "required": false,
+            "style": "deepObject",
+            "explode": true,
+            "description": "Location to run the request in, sent as location[directory]. Omit to use the server's default location."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "location": {
+                      "$ref": "#/components/schemas/Location.PublicRef"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/UsageLimits.CodexModels"
+                      }
+                    }
+                  },
+                  "required": ["location", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Experimental: may change without compatibility guarantees. Return verified model and speed IDs per Codex connection. A null list means access could not be verified.",
+        "summary": "List available Codex models by account"
+      }
+    },
+    "/api/experimental/usage/codex/{credentialID}": {
+      "get": {
+        "tags": ["usage"],
+        "operationId": "experimental.usage.codex",
+        "parameters": [
+          {
+            "name": "credentialID",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Credential.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "directory": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Absolute path of the directory."
+                }
+              },
+              "additionalProperties": false
+            },
+            "required": false,
+            "style": "deepObject",
+            "explode": true,
+            "description": "Location to run the request in, sent as location[directory]. Omit to use the server's default location."
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "location": {
+                      "$ref": "#/components/schemas/Location.PublicRef"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/UsageLimits.Codex"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["location", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "LocationNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Experimental: may change without compatibility guarantees. Read the selected Codex login's plan windows through the bundled App Server. Returns null for unsupported connections.",
+        "summary": "Read Codex plan limits"
+      }
+    },
     "/api/experimental/usage/limits": {
       "get": {
         "tags": ["usage"],
@@ -20097,6 +20513,34 @@
           }
         },
         "required": ["_tag", "agentID", "message"],
+        "additionalProperties": false
+      },
+      "ArcAccountMigrationResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "revision": {
+                "type": "string"
+              },
+              "sourceLabel": {
+                "type": "string"
+              },
+              "targetLabel": {
+                "type": "string"
+              }
+            },
+            "required": ["count", "revision", "sourceLabel", "targetLabel"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["data"],
         "additionalProperties": false
       },
       "Artifact.Capability": {
@@ -22757,6 +23201,9 @@
             "type": "string",
             "enum": ["key", "oauth", "external"]
           },
+          "methodID": {
+            "type": "string"
+          },
           "status": {
             "$ref": "#/components/schemas/Connection.Status"
           },
@@ -22884,6 +23331,10 @@
       },
       "Credential.ID": {
         "type": "string"
+      },
+      "Credential.ID_1": {
+        "type": "string",
+        "description": "Existing ChatGPT or Codex credential to reauthorize. Experimental: may change without compatibility guarantees."
       },
       "Credential.Key": {
         "type": "object",
@@ -32299,6 +32750,84 @@
         "required": ["providerID", "modelID", "name"],
         "additionalProperties": false
       },
+      "UsageLimits.Codex": {
+        "type": "object",
+        "properties": {
+          "credentialID": {
+            "$ref": "#/components/schemas/Credential.ID"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observedAt": {
+            "type": "number",
+            "description": "Milliseconds since the Unix epoch"
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "minutes": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "usedPercent": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "resetsAt": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "description": "Milliseconds since the Unix epoch"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["minutes", "usedPercent", "resetsAt"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["credentialID", "plan", "observedAt", "windows"],
+        "additionalProperties": false
+      },
+      "UsageLimits.CodexModels": {
+        "type": "object",
+        "properties": {
+          "credentialID": {
+            "$ref": "#/components/schemas/Credential.ID"
+          },
+          "models": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["credentialID", "models"],
+        "additionalProperties": false
+      },
       "UsageLimits.Go": {
         "type": "object",
         "properties": {
@@ -32379,6 +32908,9 @@
           },
           {
             "$ref": "#/components/schemas/credential.switched"
+          },
+          {
+            "$ref": "#/components/schemas/experimental.arc.account.updated"
           },
           {
             "$ref": "#/components/schemas/integration.updated"
@@ -33423,6 +33955,46 @@
               }
             },
             "required": ["integrationID", "credentialID"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "created", "type", "data"],
+        "additionalProperties": false
+      },
+      "experimental.arc.account.updated": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Event.ID"
+          },
+          "created": {
+            "type": "number"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["experimental.arc.account.updated"]
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location.Ref"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Session.ID"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["sessionID"],
             "additionalProperties": false
           }
         },

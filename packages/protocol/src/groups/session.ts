@@ -38,6 +38,7 @@ import { Model } from "@opencode/schema/model"
 import { Permission } from "@opencode/schema/permission"
 import { Location } from "@opencode/schema/location"
 import { SessionEvent } from "@opencode/schema/session-event"
+import { Credential } from "@opencode/schema/credential"
 import { EventLog } from "@opencode/schema/event-log"
 import { FileDiff } from "@opencode/schema/file-diff"
 import { Form } from "@opencode/schema/form"
@@ -205,6 +206,9 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           title: Schema.String.pipe(Schema.optional),
           agent: Agent.ID.pipe(Schema.optional),
           model: Model.Ref.pipe(Schema.optional),
+          arcPinPrimaryChatGPT: optional(Schema.Boolean).annotate({
+            description: "For a new ARC ChatGPT session, pin the current primary ChatGPT sign-in.",
+          }),
           location: Location.PublicRef.pipe(Schema.optional).annotate({
             description: "Defaults to the server's working directory. Ignored when parentID is set.",
           }),
@@ -416,6 +420,49 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           identifier: "session.update",
           summary: "Update session",
           description: "Update mutable session properties.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.post("session.migrateArcAccount", "/api/experimental/session/arc-account/migrate", {
+        payload: Schema.Struct({
+          source: Credential.ID,
+          target: Credential.ID,
+          confirm: Schema.optional(Schema.NonEmptyString),
+        }),
+        success: Schema.Struct({
+          data: Schema.Struct({
+            count: NonNegativeInt,
+            revision: Schema.String,
+            sourceLabel: Schema.String,
+            targetLabel: Schema.String,
+          }),
+        }).annotate({ identifier: "ArcAccountMigrationResponse" }),
+        error: [InvalidRequestError, ConflictError],
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.session.migrateArcAccount",
+          summary: "Preview or move ARC chat bindings to Codex",
+          description:
+            "Experimental: may change without compatibility guarantees. Omit confirm to preview all chats pinned to the source, including archived chats. Send the returned revision as confirm to move exactly that set atomically.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.put("session.arcAccount", "/api/session/:sessionID/arc-account", {
+        params: { sessionID: Session.ID },
+        payload: Schema.Struct({
+          accountID: Schema.NullOr(Credential.ID),
+          experimental: Schema.optional(Schema.Struct({ auto: Schema.optional(Schema.Boolean) })),
+        }),
+        success: HttpApiSchema.NoContent,
+        error: [SessionNotFoundError, InvalidRequestError],
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "session.arcAccount",
+          summary: "Select the ARC account for a chat",
+          description:
+            "Pin a credential or pass null to follow the primary. With null, experimental.auto opts this chat into automatic selection across connected Codex accounts. Changes apply to the next response. Experimental: may change without compatibility guarantees.",
         }),
       ),
     )

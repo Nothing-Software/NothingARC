@@ -103,6 +103,7 @@ fn models<S: PickerHost>(s: &S, p: &Pal) -> El {
                 .shrink()
                 .min_h(0.0)
                 .child(col().w_full().pt(1.0).pb(12.0).child(search))
+                .children(super::dialog::access_notice(s, p))
                 // `settings-panel`: no bar, as Desktop hides it (`select-dialog.tsx:174-178`, `settings.css:593-607`).
                 .child(opencode_ui::scroller::scroller("picker-drawer-scroll").hidden(col().w_full().shrink().min_h(0.0), groups)),
         )
@@ -215,6 +216,9 @@ fn provider_inner(s: &dyn provider_ops::ProviderOps, p: &Pal, items: &[Item], se
                 let mut opt = opt
                     .child(row().key("name").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y()
                         .child(text(item.label.clone()).font(ROW).color(p.text).truncate().shrink().min_w(0.0))
+                        .children(s.pickers().model_owner(&item.key).map(|name| {
+                            text(name.to_owned()).font(ROW).color(p.muted).truncate().shrink().min_w(0.0)
+                        }))
                         // The drawer leaves Favorites out, so every favorite shows its star here.
                         .children(starred.then(|| super::dialog::favorite_star(p))))
                     .children((item.key == selected).then(|| icon(&ic::CHECK, 14.0).color(p.icon)));

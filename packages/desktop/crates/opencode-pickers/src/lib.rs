@@ -178,9 +178,19 @@ pub struct Target {
     pub selection: Selection,
 }
 
+/// A window-local view of a provider's catalog. Never remove entries from the shared catalog.
+#[derive(Default)]
+pub struct ModelAccess {
+    pub request: u64,
+    pub provider: String,
+    pub models: HashMap<String, Option<String>>,
+    pub notice: Option<&'static str>,
+}
+
 /// Window-scoped composer picker UI state (open overlay, highlight, picks, hover, prefs).
 #[derive(Default)]
 pub struct PickersState {
+    pub access: Option<ModelAccess>,
     /// The non-routed composer that opened this overlay, cleared on close.
     pub target: Option<Box<Target>>,
     /// Open popover menu from the model picker's OpenCode header (Account switcher or Go usage).
@@ -566,13 +576,25 @@ impl Pickers {
     /// Whether the model is listed: as Manage models set it, else as Desktop lists it by default
     /// (`models.tsx:128-140`).
     pub fn visible(&self, m: &Model) -> bool {
-        self.prefs.visibility(&m.key).unwrap_or(!m.hidden())
+        self.allowed(m) && self.prefs.visibility(&m.key).unwrap_or_else(|| {
+            !m.hidden() || self.access.as_ref().is_some_and(|access| access.provider == m.provider())
+        })
+    }
+
+    fn allowed(&self, m: &Model) -> bool {
+        self.access.as_ref().is_none_or(|access| {
+            access.provider != m.provider() || access.models.contains_key(m.key.as_ref())
+        })
+    }
+
+    pub fn model_owner(&self, key: &str) -> Option<&str> {
+        self.access.as_ref()?.models.get(key)?.as_deref()
     }
 
     /// Whether a default-collapsed model (`!visible(m)`) may still be discovered by an explicit
     /// picker search: only active catalog models not explicitly hidden in Manage models.
     pub(crate) fn discoverable_in_search(&self, m: &Model) -> bool {
-        !m.is_speed() && m.hidden() && self.prefs.visibility(&m.key).is_none()
+        !m.is_speed() && self.allowed(m) && !self.visible(m) && self.prefs.visibility(&m.key).is_none()
     }
 
     /// What the selected model reads itself (Desktop's `composer/attachments/destination.ts`).
@@ -622,6 +644,7 @@ impl Pickers {
         let base_key = self.standard_key(key);
         let base_cost = self.catalog.input_costs.get(&base_key).copied().filter(|&c| c > 0.0);
         self.catalog.models.speeds_for_base(&base_key).into_iter().filter_map(|item| {
+            if !self.allowed(item) { return None; }
             let sp = self.catalog.models.speed(&item.key)?;
             let factor = base_cost.zip(self.catalog.input_costs.get(item.key.as_ref()).copied().filter(|&c| c > 0.0)).map(|(b, c)| c / b);
             Some(presets::Speed { id: sp.id.clone(), faster: sp.faster, factor, promotion: self.catalog.models.promotion(&item.key).cloned() })
@@ -633,7 +656,7 @@ impl Pickers {
         let base_key = self.standard_key(key);
         let Some(target) = speed else { return Some(base_key); };
         self.catalog.models.speeds_for_base(&base_key).into_iter()
-            .find(|item| self.catalog.models.speed(&item.key).is_some_and(|sp| sp.id == target))
+            .find(|item| self.allowed(item) && self.catalog.models.speed(&item.key).is_some_and(|sp| sp.id == target))
             .map(|item| item.key.to_string())
     }
 
@@ -659,7 +682,7 @@ impl Pickers {
                     .speed_indices_for_base(base_key)
                     .iter()
                     .filter_map(|&i| self.catalog.models.get(i as usize))
-                    .find(|item| self.catalog.models.speed(&item.key).is_some_and(|sp| sp.id == target))
+                    .find(|item| self.allowed(item) && self.catalog.models.speed(&item.key).is_some_and(|sp| sp.id == target))
                 {
                     return self.catalog.models.find_key(&found.key);
                 }

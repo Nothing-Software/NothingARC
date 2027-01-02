@@ -5,6 +5,7 @@ import { optional } from "./schema.js"
 import { ephemeral, inventory } from "./event.js"
 import { IntegrationID, IntegrationMethodID } from "./integration-id.js"
 import { ascending } from "./identifier.js"
+import { SessionID } from "./session-id.js"
 import { NonNegativeInt, statics } from "./schema.js"
 
 export const ID = Schema.String.pipe(
@@ -23,10 +24,16 @@ const Switched = ephemeral({
   type: "credential.switched",
   schema: { integrationID: IntegrationID, credentialID: Schema.NullOr(ID) },
 })
+// One global invalidation per committed change. A bulk transfer has no single session.
+const BindingUpdated = ephemeral({
+  type: "experimental.arc.account.updated",
+  schema: { sessionID: Schema.NullOr(SessionID) },
+})
 export const Event = {
   Updated,
   Switched,
-  Definitions: inventory(Updated, Switched),
+  BindingUpdated,
+  Definitions: inventory(Updated, Switched, BindingUpdated),
 }
 
 export interface OAuth extends Schema.Schema.Type<typeof OAuth> {}

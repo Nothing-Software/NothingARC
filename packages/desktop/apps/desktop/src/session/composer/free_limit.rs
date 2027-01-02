@@ -197,7 +197,7 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         // Keep only a free OpenCode model so `has_paid_provider()` stays false in the scene.
         s.composer_ext.pickers.catalog.set_provider_order(vec!["opencode".into()]);
         s.composer_ext.pickers.catalog.set_models(vec![
-            crate::pickers::Model::new("opencode", "big-pickle", "OpenCode", "Big Pickle")
+            crate::pickers::Model::new("opencode", "big-pickle", "Anomaly", "Big Pickle")
                 .with_free(true)
                 .with_tools(true),
         ]);

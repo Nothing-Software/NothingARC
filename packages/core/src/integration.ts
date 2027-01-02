@@ -20,6 +20,8 @@ import {
 } from "effect"
 import { Integration } from "@opencode/schema/integration"
 import { Credential } from "./credential.js"
+import { ChatGPTAccount } from "./credential/chatgpt.js"
+import { CodexAccount } from "./credential/codex.js"
 import { State } from "./state.js"
 import { Bus } from "./bus.js"
 import { providerAccess } from "./integration/access.js"
@@ -59,6 +61,7 @@ export const Info = Integration.Info
 export type Info = Integration.Info
 
 export type OAuthAuthorization = {
+  readonly reconnectID?: Credential.ID
   readonly url: string
   readonly instructions: string
   /** A note shown while the user signs in, such as terms that apply. */
@@ -206,6 +209,7 @@ export interface Interface extends State.Transformable<Editor> {
     /** Resolves a connection into credential material or an external credential-source reference. */
     readonly resolve: (
       connection: IntegrationConnection.Info,
+      expected?: { readonly integrationID: ID; readonly methods: readonly string[] },
     ) => Effect.Effect<Credential.Value | undefined, AuthorizationError>
     /** Runs a key method and stores the resulting credential. */
     readonly key: (input: {
@@ -245,6 +249,7 @@ export interface Interface extends State.Transformable<Editor> {
     readonly connect: (input: {
       readonly integrationID: ID
       readonly methodID: MethodID
+      readonly reconnectID?: Credential.ID
       readonly answer?: Form.Answer
       readonly label?: string
     }) => Effect.Effect<Attempt, AuthorizationError>
@@ -284,6 +289,7 @@ const scrubInterval = Duration.seconds(30)
 
 type AttemptTime = { created: number; expires: number }
 type PendingAttempt = {
+  reconnectID?: Credential.ID
   status: "pending"
   completing: boolean
   persisting: boolean
@@ -442,6 +448,10 @@ const layer = Layer.effect(
         id: item.id,
         label: item.label,
         method: item.value.type,
+        ...(item.value.type === "oauth" ? { methodID: item.value.methodID } : {}),
+        ...(item.integrationID === "openai" && CodexAccount.account(item.value) && Credential.isInvalidated(item.value)
+          ? { status: { status: "needs_auth" as const, message: "Codex sign-in expired. Sign in again." } }
+          : {}),
       })
       const connections: IntegrationConnection.Info[] = []
       for (const group of shared) {
@@ -568,10 +578,28 @@ const layer = Layer.effect(
             ?.implementations.get(attempt.methodID)
           const shared = implementation?.identity?.integrationID
           const integrationID = shared ?? attempt.integrationID
+          if (
+            attempt.integrationID === "openai" &&
+            (attempt.methodID === ChatGPTAccount.method || CodexAccount.methods.includes(attempt.methodID))
+          ) {
+            const account = attempt.methodID === ChatGPTAccount.method ? ChatGPTAccount : CodexAccount
+            if (exit.value.methodID !== attempt.methodID) throw new Error("OAuth method changed during sign-in")
+            yield* createCredential({
+              integrationID: attempt.integrationID,
+              value: exit.value,
+              label: attempt.label,
+              reuse: account.match(exit.value, attempt.reconnectID),
+            })
+            return
+          }
           // A shared sign-in has one account: signing in again replaces it. Any sign-in replaces the accounts a refused
           // refresh left unusable (see Credential.invalidated), and takes the name of the one it replaces.
           const previous = (yield* credentials.list(integrationID)).filter(
-            (credential) => shared !== undefined || Credential.isInvalidated(credential.value),
+            (credential) =>
+              shared !== undefined ||
+              (!ChatGPTAccount.from(credential) &&
+                !CodexAccount.account(credential.value) &&
+                Credential.isInvalidated(credential.value)),
           )
           const created = yield* createCredential({
             integrationID,
@@ -681,6 +709,7 @@ const layer = Layer.effect(
     const connectOAuth = Effect.fn("Integration.oauth.connect")(function* (input: {
       readonly integrationID: ID
       readonly methodID: MethodID
+      readonly reconnectID?: Credential.ID
       readonly answer?: Form.Answer
       readonly label?: string
     }) {
@@ -691,8 +720,20 @@ const layer = Layer.effect(
       const answer = input.answer ?? {}
       const invalid = answerError(method.method.form, answer)
       if (invalid) return yield* new AuthorizationError({ cause: new Error(invalid) })
+      const saved = input.reconnectID ? yield* credentials.get(input.reconnectID) : undefined
+      const reconnect = ChatGPTAccount.from(saved)
+      if (
+        input.reconnectID !== undefined &&
+        (input.integrationID !== "openai" ||
+          saved?.integrationID !== input.integrationID ||
+          saved.value.type !== "oauth" ||
+          saved.value.methodID !== input.methodID ||
+          (!reconnect && !CodexAccount.account(saved.value)?.sub))
+      )
+        return yield* new AuthorizationError({ cause: new Error("Choose a saved account with the same sign-in method.") })
       const attemptScope = yield* Scope.fork(scope)
       const authorization = yield* authorize(method.authorize(answer)).pipe(
+        Effect.provideService(ChatGPTAccount.Reconnect, reconnect),
         Scope.provide(attemptScope),
         Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attemptScope, exit) : Effect.void)),
       )
@@ -705,6 +746,7 @@ const layer = Layer.effect(
           completing: authorization.mode === "auto",
           persisting: false,
           authorization,
+          reconnectID: input.reconnectID ?? authorization.reconnectID,
           integrationID: input.integrationID,
           methodID: input.methodID,
           label: input.label,
@@ -827,13 +869,21 @@ const layer = Layer.effect(
           const saved = yield* savedFor(id, entry)
           return resolveConnections(entry, saved.own, saved.shared)[0]
         }),
-        resolve: Effect.fn("Integration.connection.resolve")(function* (connection) {
+        resolve: Effect.fn("Integration.connection.resolve")(function* (connection, expected) {
           if (connection.type === "env") {
+            if (expected !== undefined) return undefined
             const key = process.env[connection.name]
             return key ? Credential.Key.make({ type: "key", key }) : undefined
           }
           const credential = yield* credentials.get(connection.id)
           if (!credential) return undefined
+          if (
+            expected !== undefined &&
+            (credential.integrationID !== expected.integrationID ||
+              credential.value.type !== "oauth" ||
+              !expected.methods.includes(credential.value.methodID))
+          )
+            return undefined
           if (credential.value.type !== "oauth") return credential.value
           const refresh = implementationFor(credential.integrationID, credential.value.methodID)?.refresh
           if (!refresh || !Credential.expiring(credential.value, yield* Clock.currentTimeMillis))

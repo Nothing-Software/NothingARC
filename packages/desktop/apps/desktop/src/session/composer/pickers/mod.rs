@@ -133,6 +133,8 @@ impl PickerHost for App {
     }
     fn picker_model_opening(&mut self, tx: &mut Tx) {
         crate::model_prefs::ensure_loaded(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::view::accounts::models::refresh(self);
         let dir = match &*self.route {
             Route::Session { id, .. } => self.session(id).map(|s| s.directory.clone()).filter(|d| !d.is_empty()),
             _ => Some(self.draft_dir().to_owned()).filter(|d| !d.is_empty()),

@@ -5,9 +5,30 @@ import { Model } from "./model.js"
 import { Money } from "./money.js"
 import { Provider } from "./provider.js"
 import { optional } from "./schema.js"
+import { Credential } from "./credential.js"
 
 const Percent = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
 const Instant = Schema.Finite.annotate({ description: "Milliseconds since the Unix epoch" })
+
+export interface Codex extends Schema.Schema.Type<typeof Codex> {}
+export const Codex = Schema.Struct({
+  credentialID: Credential.ID,
+  plan: Schema.NullOr(Schema.String),
+  observedAt: Instant,
+  windows: Schema.Array(
+    Schema.Struct({
+      minutes: Schema.Int,
+      usedPercent: Percent,
+      resetsAt: Schema.NullOr(Instant),
+    }),
+  ),
+}).annotate({ identifier: "UsageLimits.Codex" })
+
+export interface CodexModels extends Schema.Schema.Type<typeof CodexModels> {}
+export const CodexModels = Schema.Struct({
+  credentialID: Credential.ID,
+  models: Schema.NullOr(Schema.Array(Model.ID)),
+}).annotate({ identifier: "UsageLimits.CodexModels" })
 
 /** One window of the OpenCode Go allowance. */
 export interface Meter extends Schema.Schema.Type<typeof Meter> {}

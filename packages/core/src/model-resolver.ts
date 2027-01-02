@@ -17,6 +17,8 @@ import { Provider } from "./provider.js"
 import { acceptsLiteLLMToken, isLiteLLMProvider } from "./oauth/litellm.js"
 import { foreignConnectionKeys, inheritedSettings, transcriptionEntrypoints } from "./model/inherit.js"
 import { ProviderPackages } from "./provider-packages.js"
+import { chatMethods, sharingEndpoint, sharingMethod } from "./session/arc-account.js"
+import { CodexAccount } from "./credential/codex.js"
 
 export class VariantUnavailableError extends Schema.TaggedError<VariantUnavailableError>()(
   "SessionRunnerModel.VariantUnavailableError",
@@ -120,6 +122,8 @@ export interface Resolved {
   readonly ref: Ref
   /** The stored credential the route authenticates with. Unset for an environment key or an identity token. */
   readonly credentialID?: Credential.ID
+  /** The ChatGPT subscription actually selected for this request, including an unpinned primary. */
+  readonly arcAccount?: Credential.ID
   /** Catalog capabilities used to shape requests before provider lowering. */
   readonly capabilities: Capabilities
   /** Catalog pricing in dollars per million tokens. */
@@ -147,10 +151,10 @@ export type MediaError =
   | Integration.AuthorizationError
 
 export interface Interface {
-  readonly resolve: (requested?: Ref) => Effect.Effect<Resolved | undefined, Error>
+  readonly resolve: (requested?: Ref, fixed?: Credential.ID) => Effect.Effect<Resolved | undefined, Error>
   /** The model used when nothing is selected: the configured default, or the first available text model. */
   readonly fallback: () => Effect.Effect<Info | undefined>
-  readonly resolveModel: (model: Info, variant?: VariantID) => Effect.Effect<Resolved, Error>
+  readonly resolveModel: (model: Info, variant?: VariantID, fixed?: Credential.ID) => Effect.Effect<Resolved, Error>
   /** An enabled image model by ref, or undefined when no image model has that ref. */
   readonly resolveImage: (ref: Ref) => Effect.Effect<AIModel<"image"> | undefined, MediaError>
   /** An enabled video model by ref, or undefined when no video model has that ref. */
@@ -604,7 +608,15 @@ export const layer = Layer.effect(
       loadPackage: (specifier) => Provider.loadPackage(specifier, npm),
       loadAISDK: (model) => aisdk.model(model),
     }
-    const prepare = Effect.fn("ModelResolver.prepare")(function* (selected: Info, variant?: VariantID) {
+    const unavailableAccount = () =>
+      new Integration.AuthorizationError({
+        cause: new Error("The selected OpenAI account is unavailable. Reconnect it or choose another account."),
+      })
+    const prepare = Effect.fn("ModelResolver.prepare")(function* (
+      selected: Info,
+      variant?: VariantID,
+      fixed?: Credential.ID,
+    ) {
       const provider = yield* providers.get(selected.providerID)
       // Read on every resolve, not when config loads, so each request carries the identity's current token.
       const authorized = <A>(effect: Effect.Effect<A, Identity.Error>) =>
@@ -612,15 +624,77 @@ export const layer = Layer.effect(
       // Only an identity the provider names explicitly is used; one it doesn't define fails rather than falling back.
       const named = provider?.experimental?.identity
       const token = named === undefined ? undefined : yield* authorized(identities.token(named))
+      const integrationID = provider?.integrationID ?? Integration.ID.make(selected.providerID)
+      if (
+        fixed !== undefined &&
+        (token !== undefined || integrationID !== "openai" || selected.providerID !== "openai")
+      )
+        return yield* unavailableAccount()
       const connection =
-        token === undefined
-          ? yield* integrations.connection.active(provider?.integrationID ?? Integration.ID.make(selected.providerID))
-          : undefined
-      const credential = connection ? yield* integrations.connection.resolve(connection) : undefined
+        fixed !== undefined
+          ? { type: "credential" as const, id: fixed, label: "", method: "oauth" as const }
+          : token === undefined
+            ? yield* integrations.connection.active(integrationID)
+            : undefined
+      const credential = connection
+        ? yield* integrations.connection.resolve(
+            connection,
+            fixed === undefined ? undefined : { integrationID, methods: chatMethods },
+          )
+        : undefined
       const selectedVariant = yield* withVariant(selected, variant)
       const headers = yield* authorized(identities.headers(selectedVariant.headers))
       const defaults = inheritedSettings(provider, selectedVariant.package)
       const settings = Provider.mergeOverlay(defaults, Provider.modelSettings(selectedVariant.settings))
+      const entry = ProviderPackages.get(selectedVariant.package)
+      const official =
+        integrationID === "openai" &&
+        selected.providerID === "openai" &&
+        entry?.provider === "openai" &&
+        entry.api === "responses" &&
+        (settings?.baseURL === sharingEndpoint || settings?.baseURL === CodexAccount.endpoint)
+      if (fixed !== undefined && !official)
+        return yield* new Integration.AuthorizationError({
+          cause: new Error("A fixed account requires the official ChatGPT or Codex provider configuration."),
+        })
+      if (
+        official &&
+        connection?.type === "credential" &&
+        credential?.type === "oauth" &&
+        chatMethods.includes(credential.methodID)
+      ) {
+        const codex = CodexAccount.account(credential)
+        if (!credential.access || (!codex && credential.methodID !== sharingMethod)) return yield* unavailableAccount()
+        // The catalog can still describe the previous primary while a switch is being delivered.
+        // Always pair the selected grant with its own workspace and route.
+        const clean = Object.fromEntries(
+          Object.entries(headers ?? {}).filter(
+            ([name]) =>
+              !["authorization", "chatgpt-account-id", "originator", "x-codex-beta-features"].includes(
+                name.toLowerCase(),
+              ),
+          ),
+        )
+        const runtimeInfo: RuntimeInfo = {
+          ...selectedVariant,
+          headers: codex
+            ? {
+                ...clean,
+                "chatgpt-account-id": codex.accountID,
+                originator: "opencode",
+                "x-codex-beta-features": "remote_compaction_v2",
+              }
+            : clean,
+          settings: {
+            ...settings,
+            baseURL: codex ? CodexAccount.endpoint : sharingEndpoint,
+            encoding: "zstd",
+            ...(!codex && { transport: "http", compaction: { type: "summary" } }),
+          },
+        }
+        return { provider, credential, credentialID: connection.id, arcAccount: connection.id, runtimeInfo }
+      }
+      if (fixed !== undefined) return yield* unavailableAccount()
       // A foreign endpoint can still use the provider's AWS region in its URL.
       if (
         typeof provider?.settings?.region === "string" &&
@@ -665,14 +739,20 @@ export const layer = Layer.effect(
         runtimeInfo,
       }
     })
-    const load = Effect.fn("ModelResolver.resolveModel")(function* (selected: Info, variant?: VariantID) {
-      const { provider, credential, credentialID, runtimeInfo } = yield* prepare(selected, variant)
+    const load = Effect.fn("ModelResolver.resolveModel")(function* (
+      selected: Info,
+      variant?: VariantID,
+      fixed?: Credential.ID,
+    ) {
+      const { provider, credential, credentialID, runtimeInfo, arcAccount } = yield* prepare(selected, variant, fixed)
       // AI SDK packages read their own environment, so they keep their settings.
       const built = yield* fromCatalogModel(
         Provider.isAISDK(runtimeInfo.package) ? runtimeInfo : withKeylessAuth(provider, credential, runtimeInfo),
         credential,
         dependencies,
       )
+      if (arcAccount !== undefined && built.api.baseURL?.replace(/\/$/, "") !== runtimeInfo.settings?.baseURL)
+        return yield* unavailableAccount()
       const toolUpdates = flags !== undefined && (yield* flags.enabled("tool_updates"))
       const model = toolUpdates ? built : withoutToolUpdates(built)
       return {
@@ -683,13 +763,18 @@ export const layer = Layer.effect(
           ...(variant === undefined ? {} : { variant }),
         }),
         credentialID,
+        arcAccount,
         capabilities: selected.capabilities,
         cost: selected.cost,
         limit: selected.limit,
         compaction: runtimeInfo.settings?.compaction,
         cache: runtimeInfo.settings?.cache,
         // The WebSocket transport can't present a client certificate, so `tls` keeps the model on HTTP.
-        transport: Provider.tls(provider?.settings ?? {}) ? "http" : provider?.settings?.transport,
+        transport: Provider.tls(provider?.settings ?? {})
+          ? "http"
+          : arcAccount
+            ? runtimeInfo.settings?.transport
+            : provider?.settings?.transport,
         chunkTimeout: Provider.timeout(provider?.settings?.chunkTimeout),
         fetch: Provider.isAISDK(runtimeInfo.package) ? AISDK.requestFetch(runtimeInfo.settings ?? {}) : undefined,
       }
@@ -717,10 +802,10 @@ export const layer = Layer.effect(
       return (yield* models.available()).find((model) => hasPackage(model) && Model.supportsText(model))
     })
     return Service.of({
-      resolve: Effect.fn("ModelResolver.resolve")(function* (requested) {
+      resolve: Effect.fn("ModelResolver.resolve")(function* (requested, fixed) {
         const selected = requested ? yield* models.get(requested.providerID, requested.id) : yield* fallback()
         if (!selected) return undefined
-        return yield* load(selected, requested?.variant)
+        return yield* load(selected, requested?.variant, fixed)
       }),
       fallback,
       resolveModel: load,

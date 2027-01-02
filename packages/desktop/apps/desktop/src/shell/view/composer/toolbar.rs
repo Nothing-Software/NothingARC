@@ -14,6 +14,7 @@ use opencode_i18n::t;
 use super::super::narrow::{self, Agent};
 use super::super::*;
 use super::picker_trigger;
+use crate::pickers::Kind;
 
 /// Pre-resolved toolbar model/agent metadata shared across `trailing()`, `items()`,
 /// `fold_for_mic()`, and `items_inner()` within one composer build so `s.selection()`,
@@ -276,11 +277,15 @@ fn items_inner(
 ) -> Vec<El> {
     let m = meta.measured(s);
     let model = &meta.selected.model;
+    #[cfg(not(target_arch = "wasm32"))]
+    let account_width = account_width(s, &model.provider, scope);
+    #[cfg(target_arch = "wasm32")]
+    let account_width = None;
     let has_mic = crate::dictation::toolbar(s, p).is_some();
     let dictating = crate::dictation::is_active(s) || crate::dictation::has_error(s);
     let shell_w = shell_exit_w(s);
     let fold_with = |effort_w: Option<f32>| {
-        folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, effort_w, has_mic, dictating)
+        folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, effort_w, has_mic, dictating, account_width)
     };
     let fold = fold_with(m.effort_w.filter(|_| !m.default_effort));
     let effort_shows =
@@ -315,6 +320,10 @@ fn items_inner(
         if let Some(sp) = opencode_pickers::view::speed_trigger(s, p, fold.chevrons) {
             out.push(hidden(sp));
         }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if account_width.is_some() && shell_w.is_none() {
+        out.push(super::super::accounts::composer_button(p));
     }
     let actions = (!s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell())
         .then(|| {
@@ -360,7 +369,17 @@ fn fold_for_mic(s: &App, scope: &str, dictating: bool, meta: &ToolbarModelMeta) 
     let m = meta.measured(s);
     let shell_w = shell_exit_w(s);
     let eff = m.effort_w.filter(|_| !m.default_effort);
-    folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, eff, true, dictating)
+    #[cfg(not(target_arch = "wasm32"))]
+    let account_width = account_width(s, &meta.selected.model.provider, scope);
+    #[cfg(target_arch = "wasm32")]
+    let account_width = None;
+    folds(scope, shell_w, m.agent_w, m.model_w, m.badge_w, eff, true, dictating, account_width)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn account_width(s: &App, provider: &str, scope: &str) -> Option<f32> {
+    (scope.is_empty() && super::super::accounts::shows_composer_button(s, provider))
+        .then_some(super::super::accounts::COMPOSER_ACCOUNT_WIDTH)
 }
 
 fn shell_exit_w(s: &App) -> Option<f32> {
@@ -383,6 +402,7 @@ fn folds(
     effort_w: Option<f32>,
     mic: bool,
     dictating: bool,
+    account_width: Option<f32>,
 ) -> narrow::Toolbar {
     let model_w = model_w.map(|w| w + badge_w);
     // A ghost button: 11 in, then the chevron 4 after the label and 7 from the end, or 11.
@@ -400,6 +420,8 @@ fn folds(
             count += 1;
         };
         if let Some(w) = shell_w {
+            push(w);
+        } else if let Some(w) = account_width {
             push(w);
         }
         match (agent_w, t.agent) {

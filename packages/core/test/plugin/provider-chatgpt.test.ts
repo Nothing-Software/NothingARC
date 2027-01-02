@@ -23,6 +23,7 @@ import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { ChatGPTPlugin, refresh, revoke, verifyIDToken } from "@opencode/core/plugin/provider/chatgpt"
 import { OpenAIPlugin } from "@opencode/core/plugin/provider/openai"
 import { Provider } from "@opencode/core/provider"
+import { TurnAccount } from "@opencode/core/session/arc-account"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { drain } from "../lib/clock"
@@ -108,6 +109,24 @@ const request = Effect.fn(function* (
 })
 
 describe("ChatGPTPlugin", () => {
+  it.effect("sets session headers for the selected account even without a primary subscription", () =>
+    Effect.gen(function* () {
+      yield* addPlugin()
+      yield* addLegacyPlugin()
+      const selected = (url: string, account: string) =>
+        request(Provider.ID.openai, url).pipe(Effect.provideService(TurnAccount, Credential.ID.make(account)))
+      const codex = yield* selected("https://chatgpt.com/backend-api/codex", "codex")
+      const sharing = yield* selected("https://api.openai.com/v1", "sharing")
+      expect(codex.headers).toEqual({ originator: "opencode", "session-id": "ses_test" })
+      expect(sharing.headers).toEqual({
+        "session-id": "ses_test",
+        "thread-id": "ses_test",
+        "x-client-request-id": "ses_test",
+      })
+      expect(sharing.baseURL).toBe("https://api.openai.com/v1")
+    }),
+  )
+
   it.live("revokes the refresh token with the issued client ID", () =>
     Effect.gen(function* () {
       const forms = new Array<Record<string, string>>()
@@ -435,7 +454,7 @@ describe("ChatGPTPlugin", () => {
       expect(`${url.origin}${url.pathname}`).toBe("https://auth.openai.com/api/accounts/authorize")
       expect(Object.fromEntries(url.searchParams)).toMatchObject({
         client_id: "dynamic_agent_client",
-        agent_name_hint: "OpenCode",
+        agent_name_hint: "ARC",
         response_type: "code",
         scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
         resource: "https://api.openai.com/v1",
@@ -495,7 +514,7 @@ describe("ChatGPTPlugin", () => {
       yield* addPlugin()
       const adding = yield* authorize()
       expect(adding.searchParams.get("client_id")).toBe("dynamic_agent_client")
-      expect(adding.searchParams.get("agent_name_hint")).toBe("OpenCode")
+      expect(adding.searchParams.get("agent_name_hint")).toBe("ARC")
       expect(adding.searchParams.get("ext_agent_host_id")).toBe(hostID)
       expect(adding.searchParams.has("login_hint")).toBe(false)
 

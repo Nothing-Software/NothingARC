@@ -1,4 +1,6 @@
 import { FileSystem } from "@opencode/core/filesystem"
+import { Bus } from "@opencode/core/bus"
+import { ArcSessionAccount } from "@opencode/core/session/arc-account"
 import { Instance } from "@opencode/core/instance/service"
 import { Session } from "@opencode/core/session"
 import { SessionAsset } from "@opencode/core/session/asset"
@@ -51,6 +53,7 @@ function missingForm(id: Form.ID) {
 
 export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handlers) =>
   Effect.gen(function* () {
+    const bus = yield* Bus.Service
     const session = yield* Session.Service
     const transfer = yield* SessionTransfer.Service
     const instructions = yield* InstructionEntry.Service
@@ -147,6 +150,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.create",
         Effect.fnUntraced(function* (ctx) {
+          const metadata = yield* ArcSessionAccount.initial(
+            ctx.payload.metadata,
+            ctx.payload.arcPinPrimaryChatGPT === true &&
+              ctx.payload.parentID === undefined &&
+              ctx.payload.model?.providerID === "openai",
+          )
           return {
             data: yield* session
               .create({
@@ -154,7 +163,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 title: ctx.payload.title,
                 agent: ctx.payload.agent,
                 model: ctx.payload.model,
-                metadata: ctx.payload.metadata,
+                metadata,
                 permissions: ctx.payload.permissions,
                 ...(ctx.payload.parentID === undefined
                   ? { location: ctx.payload.location ?? { directory: AbsolutePath.make(process.cwd()) } }
@@ -356,6 +365,43 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
             yield* (ctx.payload.archived ? session.archive : session.unarchive)(ctx.params.sessionID).pipe(
               Effect.catchTag("Session.NotFoundError", missingSession),
             )
+          return HttpApiSchema.NoContent.make()
+        }),
+      )
+      .handle(
+        "session.migrateArcAccount",
+        Effect.fnUntraced(function* (ctx) {
+          const result = yield* ArcSessionAccount.migrate(ctx.payload).pipe(Effect.provideService(Bus.Service, bus))
+          if (result === "invalid")
+            return yield* new InvalidRequestError({
+              message: "Choose an existing ChatGPT connection and a connected Codex account.",
+            })
+          if (result === "stale")
+            return yield* new ConflictError({
+              resource: ctx.payload.source,
+              message: "Account or chat bindings changed. Review the migration again.",
+            })
+          return { data: result }
+        }),
+      )
+      .handle(
+        "session.arcAccount",
+        Effect.fnUntraced(function* (ctx) {
+          const info = yield* requireSession(ctx.params.sessionID)
+          const auto = ctx.payload.experimental?.auto === true
+          if (auto && ctx.payload.accountID !== null)
+            return yield* new InvalidRequestError({
+              field: "accountID",
+              message: "Automatic selection requires a null accountID.",
+            })
+          const saved = yield* ArcSessionAccount.select(info.id, ctx.payload.accountID, auto).pipe(
+            Effect.provideService(Bus.Service, bus),
+          )
+          if (!saved)
+            return yield* new InvalidRequestError({
+              field: "accountID",
+              message: "Choose a connected ChatGPT or Codex account.",
+            })
           return HttpApiSchema.NoContent.make()
         }),
       )

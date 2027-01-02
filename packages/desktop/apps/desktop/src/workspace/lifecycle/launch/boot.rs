@@ -62,7 +62,7 @@ pub fn warm_gpu_if_asked() {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn print_version_if_asked() {
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        let banner = format!("opencode-rune {} ({})", crate::updater::build_version(), crate::updater::build_channel());
+        let banner = format!("ARC {}", crate::updater::build_version());
         #[cfg(target_os = "linux")]
         rune::handoff::stage_warm_linux_on_version_if_asked(&banner);
         // A reader that went away (a GUI-subsystem exe captured by a shell that stopped waiting) is
@@ -114,7 +114,7 @@ pub fn window_title() -> &'static str {
     #[cfg(not(target_arch = "wasm32"))]
     let fallback = win_install::default_name(option_env!("OPENCODE_RUNE_BUILD_CHANNEL"));
     #[cfg(target_arch = "wasm32")]
-    let fallback = match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") { Some("stable") => "OpenCode", Some("beta") => "OpenCode (Rune) Beta", _ => "OpenCode Dev" };
+    let fallback = opencode_ui::brand::APP_NAME;
     option_env!("OPENCODE_RUNE_WINDOW_TITLE").unwrap_or(fallback)
 }
 
@@ -611,7 +611,7 @@ pub(super) fn spawn_probe_waking(s: &App, beta_tabs: bool, fallback_fixture: boo
                 if fallback {
                     Ready::default()
                 } else {
-                    let msg = start_err.unwrap_or_else(|| format!("No OpenCode server responded at {}", actual.base));
+                    let msg = start_err.unwrap_or_else(|| format!("No compatible server responded at {}", actual.base));
                     Ready { server: Some(actual), first: Some(Err(msg)), ..Default::default() }
                 }
             } else {

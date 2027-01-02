@@ -153,6 +153,7 @@ export const IntegrationHandler = HttpApiBuilder.group(Api, "server.integration"
               service.oauth.connect({
                 integrationID: ctx.params.integrationID,
                 methodID: ctx.payload.methodID,
+                reconnectID: ctx.payload.experimental?.reconnectID,
                 answer: ctx.payload.answer,
                 label: ctx.payload.label,
               }),

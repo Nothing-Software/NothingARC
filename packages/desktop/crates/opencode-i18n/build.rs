@@ -4,6 +4,37 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[path = "src/brand_copy.rs"]
+mod brand_copy;
+
+fn prepare_arc_catalogs(dir: &Path, out: &Path) -> io::Result<()> {
+    println!("cargo:rerun-if-changed={}", dir.display());
+    std::fs::create_dir_all(out)?;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let dest = out.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            prepare_arc_catalogs(&path, &dest)?;
+        } else if path.extension().is_some_and(|ext| ext == "json") {
+            let mut catalog: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+            if entry.file_name() != "locales.json" {
+                if let Some(messages) = catalog.as_object_mut() {
+                    for (key, message) in messages {
+                        if let Some(text) = message.as_str() {
+                            if let std::borrow::Cow::Owned(branded) = brand_copy::arc_copy(key, text) {
+                                *message = serde_json::Value::String(branded);
+                            }
+                        }
+                    }
+                }
+            }
+            write_if_changed(&dest, &serde_json::to_vec(&catalog)?)?;
+        }
+    }
+    Ok(())
+}
+
 fn fnv1a_128(bytes: &[u8]) -> (u64, u64) {
     const OFFSET_BASIS: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
@@ -24,6 +55,9 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default());
+    let arc_catalogs = out.join("arc-locales");
+    prepare_arc_catalogs(Path::new("locales"), &arc_catalogs)?;
+    println!("cargo:rerun-if-changed=src/brand_copy.rs");
     println!("cargo:rustc-check-cfg=cfg(bundle_assets)");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=OPENCODE_RUNE_BUNDLE_ASSETS");
@@ -49,7 +83,7 @@ fn main() -> io::Result<()> {
         && ((is_macos_or_windows && (bundle_assets || bundle_i18n))
             || (is_linux && (packaged || bundle_assets || bundle_i18n) && !embed_i18n));
     if !bundled {
-        return rune_i18n::codegen::generate(Path::new("locales"), &out);
+        return rune_i18n::codegen::generate(&arc_catalogs, &out);
     }
     // Packaged macOS (`apps/desktop/scripts/build-app.sh`), Windows
     // (`apps/installer/scripts/package.ps1`), and Linux (`apps/desktop/scripts/package-linux.sh`)
@@ -66,7 +100,7 @@ fn main() -> io::Result<()> {
     let generated = out.join("i18n");
     // Clear previous outputs first so dropped or renamed locales do not linger across rebuilds.
     std::fs::remove_dir_all(&generated).ok();
-    rune_i18n::codegen::generate_later(Path::new("locales"), &out)?;
+    rune_i18n::codegen::generate_later(&arc_catalogs, &out)?;
 
     // In dev-only `OPENCODE_RUNE_BUNDLE_I18N=1` builds (never in `OPENCODE_RUNE_BUNDLE_ASSETS=1`
     // or packaged builds), expose `OUT_DIR/i18n` so binaries built with a split Cargo

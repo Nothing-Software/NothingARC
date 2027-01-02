@@ -8,6 +8,7 @@ import type { Promotable, Reach } from "../inbox.js"
 import type { AgentNotFoundError, MessageDecodeError, StepFailedError } from "../error.js"
 import { SessionRunnerModel } from "./model.js"
 import type { Instructions } from "../../instructions/index.js"
+import type { Credential } from "../../credential.js"
 
 export type RunError =
   | AIError
@@ -24,7 +25,7 @@ export type RunError =
  */
 export type Position =
   | { readonly _tag: "Fresh"; readonly forced: boolean }
-  | { readonly _tag: "Continue"; readonly step: number }
+  | { readonly _tag: "Continue"; readonly step: number; readonly arcAccount?: Credential.ID }
   | { readonly _tag: "BetweenTurns" }
 
 export type DrainResult = Data.TaggedEnum<{

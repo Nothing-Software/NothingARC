@@ -10,6 +10,7 @@ import type { RelativePath } from "@opencode/schema/schema"
 import type { Model } from "@opencode/schema/model"
 import type { Permission } from "@opencode/schema/permission"
 import type { SessionMessage } from "@opencode/schema/session-message"
+import type { Credential } from "@opencode/schema/credential"
 import type { SessionInbox } from "@opencode/schema/session-inbox"
 import type { PromptInput } from "@opencode/schema/prompt-input"
 import type { AgentAttachment } from "@opencode/schema/prompt"
@@ -27,7 +28,6 @@ import type { EventLog } from "@opencode/schema/event-log"
 import type { Workspace } from "@opencode/schema/workspace"
 import type { Instruction } from "@opencode/schema/instruction"
 import type { Snapshot } from "@opencode/schema/snapshot"
-import type { Credential } from "@opencode/schema/credential"
 import type { Shell } from "@opencode/schema/shell"
 import type { Generate } from "@opencode/schema/generate"
 import type { Provider } from "@opencode/schema/provider"
@@ -162,6 +162,7 @@ export type SessionCreateInput = {
   readonly title?: string | undefined
   readonly agent?: Agent.ID | undefined
   readonly model?: Model.Ref | undefined
+  readonly arcPinPrimaryChatGPT?: boolean | undefined
   readonly location?: Location.PublicRef | undefined
   readonly metadata?: Session.Metadata | undefined
   readonly permissions?: Permission.Ruleset | undefined
@@ -205,6 +206,16 @@ export type SessionUpdateInput = {
 }
 export type SessionUpdateOutput = void
 export type SessionUpdateOperation<E = never> = (input: SessionUpdateInput) => Effect.Effect<SessionUpdateOutput, E>
+
+export type SessionArcAccountInput = {
+  readonly sessionID: Session.ID
+  readonly accountID: Credential.ID | null
+  readonly experimental?: { readonly auto?: boolean | undefined } | undefined
+}
+export type SessionArcAccountOutput = void
+export type SessionArcAccountOperation<E = never> = (
+  input: SessionArcAccountInput,
+) => Effect.Effect<SessionArcAccountOutput, E>
 
 export type SessionMoveInput = {
   readonly sessionID: Session.ID
@@ -430,6 +441,7 @@ export interface SessionApi<E = never> {
   readonly switchAgent: SessionSwitchAgentOperation<E>
   readonly switchModel: SessionSwitchModelOperation<E>
   readonly update: SessionUpdateOperation<E>
+  readonly arcAccount: SessionArcAccountOperation<E>
   readonly move: SessionMoveOperation<E>
   readonly prompt: SessionPromptOperation<E>
   readonly command: SessionCommandOperation<E>
@@ -603,6 +615,21 @@ export type ExperimentalSessionSideMetadataOutput = {
 export type ExperimentalSessionSideMetadataOperation<E = never> = (
   input: ExperimentalSessionSideMetadataInput,
 ) => Effect.Effect<ExperimentalSessionSideMetadataOutput, E>
+
+export type ExperimentalSessionMigrateArcAccountInput = {
+  readonly source: Credential.ID
+  readonly target: Credential.ID
+  readonly confirm?: string | undefined
+}
+export type ExperimentalSessionMigrateArcAccountOutput = {
+  readonly count: number
+  readonly revision: string
+  readonly sourceLabel: string
+  readonly targetLabel: string
+}
+export type ExperimentalSessionMigrateArcAccountOperation<E = never> = (
+  input: ExperimentalSessionMigrateArcAccountInput,
+) => Effect.Effect<ExperimentalSessionMigrateArcAccountOutput, E>
 
 export type ExperimentalSessionSkillInput = {
   readonly sessionID: Session.ID
@@ -1539,6 +1566,7 @@ export interface ExperimentalSessionApi<E = never> {
     readonly list: ExperimentalSessionSideListOperation<E>
     readonly metadata: ExperimentalSessionSideMetadataOperation<E>
   }
+  readonly migrateArcAccount: ExperimentalSessionMigrateArcAccountOperation<E>
   readonly skill: ExperimentalSessionSkillOperation<E>
   readonly wait: ExperimentalSessionWaitOperation<E>
   readonly contextUsage: ExperimentalSessionContextUsageOperation<E>
@@ -1785,6 +1813,7 @@ export type IntegrationOauthConnectInput = {
   readonly methodID: Integration.MethodID
   readonly answer?: Form.Answer | undefined
   readonly label?: string | undefined
+  readonly experimental?: { readonly reconnectID?: Credential.ID | undefined } | undefined
 }
 export type IntegrationOauthConnectOutput = {
   readonly location: Location.PublicRef
@@ -2257,6 +2286,7 @@ export type EventSubscribeInput = {
         | "models-dev.refreshed"
         | "credential.updated"
         | "credential.switched"
+        | "experimental.arc.account.updated"
         | "integration.updated"
         | "provider.updated"
         | "model.updated"
@@ -3315,6 +3345,29 @@ export interface WebsearchApi<E = never> {
   readonly query: WebsearchQueryOperation<E>
 }
 
+export type ExperimentalUsageCodexModelsInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalUsageCodexModelsOutput = {
+  readonly location: Location.PublicRef
+  readonly data: ReadonlyArray<UsageLimits.CodexModels>
+}
+export type ExperimentalUsageCodexModelsOperation<E = never> = (
+  input?: ExperimentalUsageCodexModelsInput,
+) => Effect.Effect<ExperimentalUsageCodexModelsOutput, E>
+
+export type ExperimentalUsageCodexInput = {
+  readonly credentialID: Credential.ID
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalUsageCodexOutput = {
+  readonly location: Location.PublicRef
+  readonly data: UsageLimits.Codex | null
+}
+export type ExperimentalUsageCodexOperation<E = never> = (
+  input: ExperimentalUsageCodexInput,
+) => Effect.Effect<ExperimentalUsageCodexOutput, E>
+
 export type ExperimentalUsageLimitsInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
 }
@@ -3327,6 +3380,8 @@ export type ExperimentalUsageLimitsOperation<E = never> = (
 ) => Effect.Effect<ExperimentalUsageLimitsOutput, E>
 
 export interface ExperimentalUsageApi<E = never> {
+  readonly codexModels: ExperimentalUsageCodexModelsOperation<E>
+  readonly codex: ExperimentalUsageCodexOperation<E>
   readonly limits: ExperimentalUsageLimitsOperation<E>
 }
 

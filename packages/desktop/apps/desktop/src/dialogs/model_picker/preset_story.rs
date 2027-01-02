@@ -114,8 +114,8 @@ fn catalog() -> (Value, Value) {
     ]);
     let providers = json!([
         { "id": "claude-agent", "name": "Claude Agent" },
-        { "id": "opencode", "name": "Anomaly / OpenCode API", "integrationID": "opencode" },
-        { "id": "opencode-go", "name": "Anomaly / OpenCode Go", "integrationID": "opencode" },
+        { "id": "opencode", "name": "Anomaly / Anomaly API", "integrationID": "opencode" },
+        { "id": "opencode-go", "name": "Anomaly / Anomaly Go", "integrationID": "opencode" },
         { "id": "console-deepseek", "name": "Anomaly / DeepSeek", "integrationID": "opencode" },
         { "id": "console-fireworks-ai", "name": "Anomaly / Fireworks AI", "integrationID": "opencode" },
         { "id": "console-google", "name": "Anomaly / Google", "integrationID": "opencode" },

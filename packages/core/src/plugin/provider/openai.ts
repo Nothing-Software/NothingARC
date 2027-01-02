@@ -4,6 +4,8 @@ import type { SessionRequest } from "@opencode/plugin/effect/session"
 import { Context, Deferred, Effect, Exit, Option, Schema, Semaphore } from "effect"
 import type { Server } from "node:http"
 import { App } from "../../app.js"
+import { CodexAccount } from "../../credential/codex.js"
+import { TurnAccount } from "../../session/arc-account.js"
 import { Credential } from "../../credential.js"
 import { Integration } from "../../integration.js"
 import { Model } from "../../model.js"
@@ -29,7 +31,7 @@ export const CallbackBindRetryDelay = Context.Reference<number>("@opencode/OpenA
   defaultValue: () => callbackBindRetryDelay,
 })
 const pollingSafetyMargin = 3000
-const codexBaseURL = "https://chatgpt.com/backend-api/codex"
+const codexBaseURL = CodexAccount.endpoint
 const browserMethodID = Integration.MethodID.make("chatgpt-browser")
 const headlessMethodID = Integration.MethodID.make("chatgpt-headless")
 // Used when the catalog has no Codex list: Codex rejects gpt-5.5 and older models, including gpt-5.3-codex-spark,
@@ -38,23 +40,19 @@ const codexDisallowed = new Set(["gpt-5.6"])
 // The image models the Codex client generates and edits with on the Codex login.
 const codexImageModels = new Set(["gpt-image-2"])
 
-type TokenResponse = {
-  id_token: string
-  access_token: string
-  refresh_token: string
-  expires_in?: number
-}
-
-const Claims = Schema.fromJsonString(
-  Schema.Struct({
-    chatgpt_account_id: Schema.optional(Schema.String),
-    organizations: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.String }))),
-    "https://api.openai.com/auth": Schema.optional(
-      Schema.Struct({ chatgpt_account_id: Schema.optional(Schema.String) }),
-    ),
-  }),
-)
-const decodeClaims = Schema.decodeUnknownOption(Claims)
+const TokenResponse = Schema.Struct({
+  id_token: Schema.optional(Schema.String),
+  access_token: Schema.NonEmptyString,
+  refresh_token: Schema.NonEmptyString,
+  expires_in: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 ** 32 - 1 }))),
+})
+const Renewal = Schema.Struct({ ...TokenResponse.fields, refresh_token: Schema.optional(Schema.NonEmptyString) })
+const Device = Schema.Struct({
+  device_auth_id: Schema.NonEmptyString,
+  user_code: Schema.NonEmptyString,
+  interval: Schema.optional(Schema.Union([Schema.String, Schema.Int])),
+})
+const DeviceGrant = Schema.Struct({ authorization_code: Schema.NonEmptyString, code_verifier: Schema.NonEmptyString })
 
 const browser = (app: App.Info) =>
   ({
@@ -192,15 +190,16 @@ const headless = (app: App.Info) =>
     },
     authorize: () =>
       Effect.gen(function* () {
-        const device = yield* request<{ device_auth_id: string; user_code: string; interval: string }>(
+        const device = yield* request(
           `${issuer}/api/accounts/deviceauth/usercode`,
           {
             method: "POST",
             headers: headers("application/json", app),
             body: JSON.stringify({ client_id: clientID }),
           },
+          Device,
         )
-        const interval = Math.max(Number.parseInt(device.interval) || 5, 1) * 1000
+        const interval = Math.max(Number.parseInt(String(device.interval)) || 5, 1) * 1000
         return {
           mode: "auto" as const,
           url: `${issuer}/codex/device`,
@@ -218,10 +217,7 @@ const headless = (app: App.Info) =>
                 catch: (cause) => cause,
               })
               if (response.ok) {
-                const data = (yield* Effect.promise(() => response.json())) as {
-                  authorization_code: string
-                  code_verifier: string
-                }
+                const data = yield* decode(response, DeviceGrant)
                 return credential(
                   headlessMethodID,
                   yield* exchange(
@@ -332,7 +328,8 @@ export const OpenAIPlugin = define({
       "model.request",
       (evt) =>
         Effect.gen(function* () {
-          if (!chatgpt) return
+          const account = yield* TurnAccount
+          if (account ? evt.baseURL !== codexBaseURL : !chatgpt) return
           if (evt.baseURL && URL.canParse(evt.baseURL) && new URL(evt.baseURL).origin === "https://api.openai.com")
             evt.baseURL = codexBaseURL
           const session = yield* ctx.session
@@ -363,56 +360,94 @@ function headers(contentType: string, app: App.Info) {
 }
 
 function exchange(code: string, redirect: string, pkce: OauthLoopback.Pkce, app: App.Info) {
-  return request<TokenResponse>(`${issuer}/oauth/token`, {
-    method: "POST",
-    headers: headers("application/x-www-form-urlencoded", app),
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirect,
-      client_id: clientID,
-      code_verifier: pkce.verifier,
-    }).toString(),
-  })
-}
-
-function refresh(methodID: Integration.MethodID, value: Pick<Credential.OAuth, "refresh" | "metadata">, app: App.Info) {
-  return request<TokenResponse>(`${issuer}/oauth/token`, {
-    method: "POST",
-    headers: headers("application/x-www-form-urlencoded", app),
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
-      refresh_token: value.refresh,
-      client_id: clientID,
-    }).toString(),
-  }).pipe(
-    Effect.map((tokens) => {
-      const next = credential(methodID, tokens)
-      return Credential.OAuth.make({ ...next, metadata: next.metadata ?? value.metadata })
-    }),
+  return request(
+    `${issuer}/oauth/token`,
+    {
+      method: "POST",
+      headers: headers("application/x-www-form-urlencoded", app),
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: redirect,
+        client_id: clientID,
+        code_verifier: pkce.verifier,
+      }).toString(),
+    },
+    TokenResponse,
   )
 }
 
-function request<A>(url: string, init: RequestInit) {
+const invalidGrant = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ error: Schema.Literal("invalid_grant") })),
+)
+class InvalidGrant extends Error {}
+
+function refresh(methodID: Integration.MethodID, value: Credential.OAuth, app: App.Info) {
+  return request(
+    `${issuer}/oauth/token`,
+    {
+      method: "POST",
+      headers: headers("application/x-www-form-urlencoded", app),
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: value.refresh,
+        client_id: clientID,
+      }).toString(),
+    },
+    Renewal,
+  ).pipe(
+    Effect.flatMap((tokens) => {
+      const next = credential(methodID, { ...tokens, refresh_token: tokens.refresh_token ?? value.refresh })
+      const previous = CodexAccount.account(value)
+      const current = CodexAccount.account(next)
+      if (
+        previous &&
+        current &&
+        (previous.accountID !== current.accountID || (previous.sub && current.sub && previous.sub !== current.sub))
+      )
+        return Effect.fail(new Error("Codex user or workspace changed during refresh"))
+      return Effect.succeed(Credential.OAuth.make({ ...next, metadata: { ...previous, ...next.metadata } }))
+    }),
+    // Only an explicit rejection of this grant requires another login. Keep the identity for reconnection.
+    Effect.catchIf(
+      (error) => error instanceof InvalidGrant,
+      () =>
+        Effect.succeed(
+          Credential.invalidated({ ...value, metadata: { ...value.metadata, ...CodexAccount.account(value) } }),
+        ),
+    ),
+  )
+}
+
+function request<S extends Schema.Decoder<unknown>>(url: string, init: RequestInit, schema: S) {
   return Effect.tryPromise({
     try: async (signal) => {
       const response = await fetch(url, { ...init, signal })
+      if (response.status === 400 && Option.isSome(invalidGrant(await response.text())))
+        throw new InvalidGrant("Codex sign-in expired. Sign in again.")
       if (!response.ok) throw new Error(`Request failed: ${response.status}`)
-      return response.json() as Promise<A>
+      return response
     },
     catch: (cause) => cause,
+  }).pipe(Effect.flatMap((response) => decode(response, schema)))
+}
+
+function decode<S extends Schema.Decoder<unknown>>(response: Response, schema: S) {
+  // Keep the issuer's response, including any token material, out of diagnostics.
+  return Effect.tryPromise({
+    try: async () => Schema.decodeUnknownSync(schema)(await response.json()),
+    catch: () => new Error("Invalid Codex authorization response"),
   })
 }
 
-function credential(methodID: Integration.MethodID, tokens: TokenResponse) {
-  const accountID = extractAccountID(tokens)
+function credential(methodID: Integration.MethodID, tokens: typeof TokenResponse.Type) {
   return Credential.OAuth.make({
     type: "oauth",
     methodID,
     refresh: tokens.refresh_token,
     access: tokens.access_token,
     expires: Date.now() + (tokens.expires_in ?? 3600) * 1000,
-    metadata: accountID ? { accountID } : undefined,
+    metadata: CodexAccount.metadata(tokens),
   })
 }
 
@@ -429,20 +464,4 @@ function authorizeURL(redirect: string, pkce: OauthLoopback.Pkce, state: string)
     state,
     originator: "opencode",
   })}`
-}
-
-function extractAccountID(tokens: TokenResponse) {
-  return claim(tokens.id_token) ?? claim(tokens.access_token)
-}
-
-function claim(token: string) {
-  const part = token.split(".")[1]
-  if (!part) return
-  const claims = Option.getOrUndefined(decodeClaims(Buffer.from(part, "base64url").toString()))
-  if (!claims) return
-  return (
-    claims.chatgpt_account_id ??
-    claims["https://api.openai.com/auth"]?.chatgpt_account_id ??
-    claims.organizations?.[0]?.id
-  )
 }

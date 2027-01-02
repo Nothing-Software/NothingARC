@@ -16,6 +16,8 @@ use crate::model::{self, Delivery, Pending, SessionInfo};
 use crate::wire_error::{WireError, WireKind};
 
 mod automations;
+mod arc_accounts;
+pub use arc_accounts::{ArcAccount, ArcAccountMigration, CodexLimits, CodexWindow};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod browser_rpc;
 mod downloads;
@@ -634,6 +636,9 @@ impl Server {
         }
         if let Some(m) = model {
             body["model"] = serde_json::json!({ "id": m.id, "providerID": m.provider });
+            if self.is_local() && m.provider == "openai" {
+                body["arcPinPrimaryChatGPT"] = true.into();
+            }
             if !m.variant.is_empty() && m.variant != "default" {
                 body["model"]["variant"] = m.variant.clone().into();
             }

@@ -6,6 +6,7 @@ import { HttpClientRequest } from "effect/http"
 import type { ServerResponse } from "node:http"
 import { App } from "../../app.js"
 import { Credential } from "../../credential.js"
+import { ChatGPTAccount } from "../../credential/chatgpt.js"
 import { Integration } from "../../integration.js"
 import { Model } from "../../model.js"
 import { OauthLoopback } from "../../oauth/loopback.js"
@@ -13,6 +14,7 @@ import { OauthCallbackPage } from "../../oauth/page.js"
 import { OauthRedirect } from "../../oauth/redirect.js"
 import { Provider } from "../../provider.js"
 import { SessionAffinity } from "../../session/affinity.js"
+import { sharingEndpoint, TurnAccount } from "../../session/arc-account.js"
 import type { PluginInternal } from "../internal.js"
 import { configuredSettings } from "./configured.js"
 import { storedCredential } from "./credential-settings.js"
@@ -21,15 +23,14 @@ import { ProviderRefresh } from "./refresh.js"
 
 // First-time sign-in registers a user-owned client; OpenAI returns its issued client ID on the callback.
 const registrationClientID = "dynamic_agent_client"
-const agentName = "OpenCode"
 const issuer = "https://auth.openai.com"
 const tokenURL = `${issuer}/api/accounts/oauth/token`
 const revokeURL = `${issuer}/api/accounts/oauth/revoke`
-const resource = "https://api.openai.com/v1"
+const resource = sharingEndpoint
 const tokenSharingScope = "chatgpt.tokens.use.direct"
 const providerID = Provider.ID.openai
 const integrationID = Integration.ID.make("openai")
-const methodID = Integration.MethodID.make("chatgpt-token-sharing")
+const methodID = Integration.MethodID.make(ChatGPTAccount.method)
 const modelCacheKey = (clientID: string) => `models:${clientID}`
 // Clients whose refresh token OpenAI rejected. Signing in while the active connection is one of these reconnects it.
 const expiredKey = "chatgpt-expired-clients"
@@ -95,11 +96,7 @@ const expiredClients = (storage: Context["storage"]) =>
   storage
     .get(expiredKey)
     .pipe(Effect.map((value) => Option.getOrElse(decodeExpired(value), (): readonly string[] => [])))
-const Metadata = Schema.Struct({
-  clientID: Schema.String,
-  scopes: Schema.optional(Schema.Array(Schema.String)),
-  email: Schema.optional(Schema.String),
-})
+const Metadata = ChatGPTAccount.Metadata
 const decodeMetadata = Schema.decodeUnknownOption(
   Schema.Struct({
     ...Metadata.fields,
@@ -107,7 +104,7 @@ const decodeMetadata = Schema.decodeUnknownOption(
   }),
 )
 
-const signIn = (app: App.Info, active: () => Credential.OAuth | undefined, storage: Context["storage"]) =>
+const signIn = (app: App.Info, active: () => ChatGPTAccount.Registration | undefined, storage: Context["storage"]) =>
   ({
     integrationID,
     method: {
@@ -125,9 +122,10 @@ const signIn = (app: App.Info, active: () => Credential.OAuth | undefined, stora
         const nonce = OauthLoopback.random()
         // Each issued client only accepts its own ChatGPT account. Signing in while connected adds another account,
         // which needs a new client, unless the active connection has expired and this reconnects it.
-        const metadata = Option.getOrUndefined(decodeMetadata(active()?.metadata))
+        const selected = yield* ChatGPTAccount.Reconnect
+        const metadata = active()
         const expired = yield* expiredClients(storage)
-        const reconnect = metadata && expired.includes(metadata.clientID) ? metadata : undefined
+        const reconnect = selected ?? (metadata && expired.includes(metadata.clientID) ? metadata : undefined)
         const savedID = reconnect?.clientID
         // `response` is the browser's pending callback request; a pasted redirect has none.
         const received = yield* Deferred.make<{ code: string; clientID?: string; response?: ServerResponse }, Error>()
@@ -176,6 +174,7 @@ const signIn = (app: App.Info, active: () => Credential.OAuth | undefined, stora
         const redirect = `http://127.0.0.1:${port}/auth/callback`
         return {
           mode: "auto" as const,
+          reconnectID: reconnect?.id,
           url: authorizeURL(redirect, pkce, state, nonce, savedID, hostID, reconnect),
           instructions: "Complete authorization in your browser. This window will close automatically.",
           callback: Effect.gen(function* () {
@@ -198,14 +197,18 @@ const signIn = (app: App.Info, active: () => Credential.OAuth | undefined, stora
                   ),
                 )
               if (!tokens.id_token) return yield* Effect.fail(new Error("ChatGPT sign-in did not return an ID token."))
-              const email = yield* verifyIDToken(tokens.id_token, clientID, nonce)
+              const identity = yield* verifyIDToken(tokens.id_token, clientID, nonce)
+              if (reconnect?.sub && reconnect.sub !== identity.sub)
+                return yield* Effect.fail(
+                  new Error("ChatGPT returned a different account. Select the original account."),
+                )
               const stale = yield* expiredClients(storage)
               if (stale.includes(clientID))
                 yield* storage.set(
                   expiredKey,
                   stale.filter((id) => id !== clientID),
                 )
-              return credential(tokens, { clientID, email })
+              return credential(tokens, { clientID, ...identity })
             }).pipe(
               Effect.tap(() => respond()),
               Effect.tapError((error) => respond(error instanceof Error ? error.message : "ChatGPT sign-in failed")),
@@ -250,7 +253,17 @@ export const ChatGPTPlugin = define({
     })
 
     yield* ctx.integration.transform((editor) => {
-      editor.method.update(signIn(ctx.app, () => chatgpt, ctx.storage))
+      editor.method.update(
+        signIn(
+          ctx.app,
+          () => {
+            if (source?.type !== "credential") return
+            const metadata = Option.getOrUndefined(decodeMetadata(chatgpt?.metadata))
+            if (metadata) return { id: Credential.ID.make(source.id), ...metadata }
+          },
+          ctx.storage,
+        ),
+      )
     })
     yield* Effect.forEach(
       yield* credentials.list(Integration.ID.make("openai")),
@@ -293,7 +306,8 @@ export const ChatGPTPlugin = define({
       "model.request",
       (evt) =>
         Effect.gen(function* () {
-          if (!chatgpt) return
+          const account = yield* TurnAccount
+          if (account ? evt.baseURL !== resource : !chatgpt) return
           const session = yield* ctx.session
             .get({ sessionID: evt.sessionID })
             .pipe(Effect.orElseSucceed(() => undefined))
@@ -443,7 +457,7 @@ export function verifyIDToken(
       })
       if (typeof payload.sub !== "string" || !payload.sub.trim()) throw new Error("ID token subject is missing")
       if (payload.nonce !== nonce) throw new Error("ID token nonce does not match this sign-in attempt")
-      return typeof payload.email === "string" ? payload.email : undefined
+      return { sub: payload.sub, email: typeof payload.email === "string" ? payload.email : undefined }
     },
     catch: (cause) => new Error("ChatGPT sign-in returned an invalid ID token.", { cause }),
   })
@@ -474,6 +488,7 @@ function credential(tokens: TokenResponse, metadata: typeof Metadata.Type) {
     expires: Date.now() + (tokens.expires_in ?? 3600) * 1000,
     metadata: {
       clientID: metadata.clientID,
+      ...(metadata.sub ? { sub: metadata.sub } : {}),
       scopes: tokens.scope?.split(" ").filter(Boolean) ?? metadata.scopes ?? [],
       ...(metadata.email ? { email: metadata.email } : {}),
     },
@@ -491,7 +506,7 @@ function authorizeURL(
 ) {
   return `${issuer}/api/accounts/authorize?${new URLSearchParams({
     client_id: savedID ?? registrationClientID,
-    ...(savedID ? {} : { agent_name_hint: agentName }),
+    ...(savedID ? {} : { agent_name_hint: OauthCallbackPage.APP_NAME }),
     ext_agent_host_id: hostID,
     // Preselect the account being reconnected.
     ...(account?.email ? { login_hint: account.email } : {}),

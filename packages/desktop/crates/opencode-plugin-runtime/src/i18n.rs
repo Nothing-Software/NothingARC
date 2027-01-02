@@ -384,7 +384,7 @@ fn translate_no_args(catalogs: &Catalogs, key: &str) -> String {
     let text = own(key)
         .or_else(|| opencode_i18n::lookup(key).map(str::to_owned))
         .unwrap_or_else(|| key.to_owned());
-    fill_empty(&text)
+    fill_empty(&opencode_i18n::arc_copy(key, &text))
 }
 
 /// Message `key` of the catalogs in the current language, else English, else the app's own
@@ -430,7 +430,7 @@ fn translate(ctx: &mut HostCtx<'_>, catalogs: &Catalogs, key: &str, args: Option
         .or_else(|| own(key))
         .or_else(|| opencode_i18n::lookup(key).map(str::to_owned))
         .unwrap_or_else(|| key.to_owned());
-    fill(ctx, &text, args)
+    fill(ctx, &opencode_i18n::arc_copy(key, &text), args)
 }
 
 fn fill_empty(text: &str) -> String {

@@ -183,12 +183,12 @@ pub fn check_with_dialog(s: &mut App) {
         let ok_title = msg("dialog.upToDate.title", "No Updates");
         let ok_msg = msg("dialog.upToDate.message", "You're up to date.");
         let installed_title = msg("section.title", "Updates");
-        let installed_tpl = msg("toast.installed.description", "Version {{version}} is installed. It will run the next time you open OpenCode.");
+        let installed_tpl = msg("toast.installed.description", "Version {{version}} is installed. It will run the next time you open ARC.");
         let ready_title = msg("dialog.ready.title", "Update Ready");
         let ready_tpl = msg("dialog.ready.message", "Update {{version}} downloaded. Restart now?");
         let avail_title = msg("dialog.available.title", "Update Available");
-        let avail_tpl = msg("dialog.available.message", "OpenCode {{version}} is available to download.");
-        let download_label = msg("action.download", "Download OpenCode");
+        let avail_tpl = msg("dialog.available.message", "ARC {{version}} is available to download.");
+        let download_label = msg("action.download", "Download ARC");
         let restart_label = msg("dialog.restart", "Restart");
         let later_label = msg("dialog.later", "Later");
         let waker = (*s.waker).clone();
@@ -581,25 +581,6 @@ pub(crate) fn display_version(s: &App) -> String {
     }
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-pub mod apply {
-    pub fn run_if_asked() {
-        // Populate build provenance and updates_dir before early `--apply-update` / Linux CLI
-        // handlers build host `LinuxUpdateConfig` or `SupervisorOptions`.
-        super::init();
-        #[cfg(windows)]
-        {
-            // Leave standby image warming to `rune-update`'s supervisor; premature unchunked
-            // `PrefetchVirtualMemory` here stalls helper entry / exit wait by ~150-207 ms on Windows.
-            opencode_feature_updater::apply::run_if_asked_with(crate::dirs::data, crate::launch::product);
-        }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            opencode_feature_updater::apply::run_if_asked_with(crate::dirs::data);
-        }
-    }
-}
-
 pub fn build_channel() -> &'static str {
     match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
         Some(ch) if !ch.is_empty() => ch,
@@ -607,12 +588,9 @@ pub fn build_channel() -> &'static str {
     }
 }
 
-/// This build's version: `OPENCODE_RUNE_VERSION` when the build set it, else the crate's.
+/// The ARC release identifier is independent of the upstream build and Cargo versions.
 pub fn build_version() -> &'static str {
-    match option_env!("OPENCODE_RUNE_VERSION") {
-        Some(v) if !v.is_empty() => v,
-        _ => env!("CARGO_PKG_VERSION"),
-    }
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../arc/version.txt")).trim_ascii()
 }
 
 /// The commit this build was made from (`build.rs`), when known. Kept in `.rdata` as
@@ -635,6 +613,7 @@ fn request_update_quit(on_decision: Box<dyn FnOnce(bool) + Send>) -> bool {
 pub fn init() {
     #[cfg(not(target_arch = "wasm32"))]
     opencode_feature_updater::configure(UpdaterConfig {
+        enabled: false,
         build: BuildInfo {
             channel: build_channel(),
             version: build_version(),

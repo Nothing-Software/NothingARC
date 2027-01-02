@@ -8,7 +8,7 @@
 #   pwsh apps/installer/scripts/package.ps1 -Out <folder> [-Profile release|dev] [-Arch x64|arm64]
 #        [-Cargo <command>] [-Payload <archive>] [-NoPgo] [-StaleProfileOk]
 #        [-PgoTrain dll|one-file] [-PgoProfile <path>] [-PgoStamp <path>] [-PgoRawDir <dir>]
-#        [-StageOnly]
+#        [-StageOnly] [-Arc]
 #
 # -Arch defaults to this machine's. Another arch cross-builds (`--target`), and the app's
 # `--version` check is skipped, because this machine can't run it.
@@ -56,7 +56,8 @@ param(
     [string] $PgoProfile = '',
     [string] $PgoStamp = '',
     [string] $PgoRawDir = '',
-    [switch] $StageOnly
+    [switch] $StageOnly,
+    [switch] $Arc
 )
 $ErrorActionPreference = 'Stop'
 
@@ -76,7 +77,7 @@ $profileDir = switch ($Profile) { 'release' { 'release' } 'release-thin' { 'rele
 [string[]]$profileFlags = @(switch ($Profile) { 'release' { '--release' } 'release-thin' { '--profile', 'release-thin' } default { } })
 $bin = Join-Path $target $profileDir
 [string[]]$flags = $profileFlags + @(if ($cross) { '--target', $triple })
-$stem = "OpenCode-Rune-$version-windows-$Arch"
+$stem = if ($Arc) { "Nothing-ARC-$version-windows-$Arch" } else { "OpenCode-Rune-$version-windows-$Arch" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
@@ -235,7 +236,8 @@ if ($Payload) {
             }
             if ($smokeRaw) { Remove-Item -Recurse -Force $smokeRaw -ErrorAction SilentlyContinue }
         }
-        if ($reported -ne "opencode-rune $version ($channel)") { throw "opencode-desktop --version reported '$reported', expected 'opencode-rune $version ($channel)'" }
+        $expectedBanner = if ($Arc) { "ARC $version" } else { "opencode-rune $version ($channel)" }
+        if ($reported -ne $expectedBanner) { throw "opencode-desktop --version reported '$reported', expected '$expectedBanner'" }
     }
     if ($env:OPENCODE_RUNE_BUNDLE_CLI -ne '0') {
         $js = if (Get-Command bun -ErrorAction SilentlyContinue) { 'bun' } elseif (Get-Command node -ErrorAction SilentlyContinue) { 'node' } else { throw 'Need bun or node on PATH to fetch bundled opencode-cli.' }
@@ -246,6 +248,9 @@ if ($Payload) {
     Copy-Item (Join-Path $root $toastIcon) (Join-Path $stage 'notification-icon.png')
     Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE')
     Copy-Item (Join-Path $root 'THIRD_PARTY_NOTICES.md') (Join-Path $stage 'THIRD_PARTY_NOTICES.md')
+    if ($Arc) {
+        & (Join-Path $PSScriptRoot 'stage-arc-quota-server.ps1') -Stage $stage -Arch $Arch
+    }
 
     if ($StageOnly) {
         if ($isRelease -and $symbols) {

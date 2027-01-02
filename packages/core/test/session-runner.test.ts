@@ -34,6 +34,7 @@ import { Form } from "@opencode/core/form"
 import { Job } from "@opencode/core/job"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
+import { ArcSessionAccount } from "@opencode/core/session/arc-account"
 import { Snapshot } from "@opencode/core/snapshot"
 import { StepFailedError } from "@opencode/core/session/error"
 import { SessionEvent } from "@opencode/core/session/event"
@@ -251,6 +252,7 @@ const makeRunnerState = (compaction?: SessionRunnerModel.Resolved["compaction"])
   return {
     currentModel: model,
     credentialID: undefined as Credential.ID | undefined,
+    arcAccount: undefined as Credential.ID | undefined,
     compaction,
     experimental: undefined as ConfigExperimental.Info | undefined,
     modelResolveHook: resolvesModel,
@@ -396,7 +398,7 @@ const layer = Layer.unwrap(
           Effect.andThen(state.modelResolveHook),
           Effect.map(() => {
             const selected = session.model?.id === "replacement" ? replacementModel : state.currentModel
-            return SessionRunnerModel.resolved(selected, {
+            const resolved = SessionRunnerModel.resolved(selected, {
               capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
               cost: [],
               limit: modelLimits.get(String(selected.id)) ?? defaultModelLimit,
@@ -404,6 +406,7 @@ const layer = Layer.unwrap(
               credentialID: state.credentialID,
               compaction: state.compaction,
             })
+            return { ...resolved, arcAccount: state.arcAccount }
           }),
         ),
     })
@@ -2811,6 +2814,68 @@ describe("SessionRunnerLLM", () => {
     expect(s.requests.map((request) => request.system.map((part) => part.text))).toEqual([
       [defaultSystem, fakeIdentity, "Initial context"],
     ])
+  })
+
+  scenario("holds a primary ChatGPT account through tool calls without pinning the next prompt", function* (s) {
+    const first = Credential.ID.make("first")
+    const second = Credential.ID.make("second")
+    const sampled: unknown[] = []
+    s.modelResolveHook = Effect.gen(function* () {
+      if (s.resolvedKinds.at(-1) !== "primary") return
+      const current = yield* ArcSessionAccount.TurnAccount
+      s.arcAccount = current ?? (sampled.length === 0 ? first : second)
+      sampled.push(s.arcAccount)
+    })
+    yield* s.llm.push(
+      TestLLM.toolCall("call-primary", "echo", { text: "same turn" }),
+      TestLLM.text("Done", "same-turn"),
+      TestLLM.text("New answer", "next-turn"),
+    )
+    yield* s.runPrompt("First turn")
+    yield* s.runPrompt("Second turn")
+    expect(sampled).toEqual([first, first, second])
+  })
+
+  scenario("keeps a default without a ChatGPT account when Auto is enabled during a tool call", function* (s) {
+    const sampled: unknown[] = []
+    s.modelResolveHook = Effect.gen(function* () {
+      if (s.resolvedKinds.at(-1) !== "primary") return
+      sampled.push(yield* ArcSessionAccount.TurnAccount)
+      if (sampled.length === 1)
+        yield* ArcSessionAccount.write(s.db, sessionID, true).pipe(Effect.provideService(Bus.Service, s.bus))
+    })
+    yield* s.llm.push(
+      TestLLM.toolCall("call-auto", "echo", { text: "same turn" }),
+      TestLLM.text("Done", "same-turn"),
+      TestLLM.text("New answer", "next-turn"),
+    )
+    yield* s.runPrompt("First turn")
+    yield* s.runPrompt("Second turn")
+
+    // Only the start of a new answer may consult the saved selection.
+    expect(sampled).toEqual([undefined, null, undefined])
+  })
+
+  scenario("applies a changed fixed ChatGPT account only on the next turn", function* (s) {
+    const first = Credential.ID.make("first")
+    const second = Credential.ID.make("second")
+    const sampled: unknown[] = []
+    yield* ArcSessionAccount.write(s.db, sessionID, first)
+    s.modelResolveHook = Effect.gen(function* () {
+      if (s.resolvedKinds.at(-1) !== "primary") return
+      sampled.push(yield* ArcSessionAccount.TurnAccount)
+      if (sampled.length === 1)
+        yield* ArcSessionAccount.write(s.db, sessionID, second).pipe(Effect.provideService(Bus.Service, s.bus))
+    })
+    yield* s.llm.push(
+      TestLLM.toolCall("call-account", "echo", { text: "same turn" }),
+      TestLLM.text("Done", "same-turn"),
+      TestLLM.text("New answer", "next-turn"),
+    )
+    yield* s.runPrompt("First turn")
+    yield* s.runPrompt("Second turn")
+
+    expect(sampled).toEqual([first, first, second])
   })
 
   scenario("admits removed context as a chronological System message", function* (s) {

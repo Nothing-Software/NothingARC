@@ -157,6 +157,10 @@ export type SessionStatsToolUsage = {
 
 export type SessionStatsActivity = { date: string; steps: number }
 
+export type ArcAccountMigrationResponse = {
+  data: { count: number; revision: string; sourceLabel: string; targetLabel: string }
+}
+
 export type SessionContextUsageCacheTokens = { input: number; cacheRead: number; cacheWrite: number }
 
 export type SessionContextUsageMediaDim = { width: number; height: number; mime: string }
@@ -726,6 +730,15 @@ export type ShellInfo1 = {
   time: { started: number; completed?: number }
 }
 
+export type UsageLimitsCodexModels = { credentialID: CredentialID; models: Array<string> | null }
+
+export type UsageLimitsCodex = {
+  credentialID: CredentialID
+  plan: string | null
+  observedAt: number
+  windows: Array<{ minutes: number; usedPercent: number; resetsAt: number | null }>
+}
+
 export type SessionMessageAssistantText = { type: "text"; text: string; native?: SessionMessageNative }
 
 export type SessionMessageAssistantReasoning = {
@@ -1075,6 +1088,7 @@ export type ConnectionCredentialInfo = {
   id: CredentialID
   label: string
   method: "key" | "oauth" | "external"
+  methodID?: string
   status?: ConnectionStatus
   experimental?: { identity?: string }
 }
@@ -2132,6 +2146,15 @@ export type CredentialSwitched = {
   type: "credential.switched"
   location?: LocationRef
   data: { integrationID: IntegrationID; credentialID: CredentialID | null }
+}
+
+export type ExperimentalArcAccountUpdated = {
+  id: EventID
+  created: number
+  metadata?: { [x: string]: any }
+  type: "experimental.arc.account.updated"
+  location?: LocationRef
+  data: { sessionID: SessionID | null }
 }
 
 export type IntegrationUpdated = {
@@ -3544,6 +3567,7 @@ export type V2Event =
   | ModelsDevRefreshed
   | CredentialUpdated
   | CredentialSwitched
+  | ExperimentalArcAccountUpdated
   | IntegrationUpdated
   | ProviderUpdated
   | ModelUpdated
@@ -4076,6 +4100,7 @@ export type SessionCreateInput = {
   readonly title?: string | null | undefined
   readonly agent?: string | null | undefined
   readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null | undefined
+  readonly arcPinPrimaryChatGPT?: boolean | undefined
   readonly location?: { readonly directory: string } | null | undefined
   readonly metadata?: { readonly [x: string]: JsonValue } | null | undefined
   readonly permissions?:
@@ -4122,6 +4147,14 @@ export type SessionUpdateInput = {
 }
 
 export type SessionUpdateOutput = void
+
+export type SessionArcAccountInput = {
+  readonly sessionID: string
+  readonly accountID: string | null
+  readonly experimental?: { readonly auto?: boolean | undefined } | undefined
+}
+
+export type SessionArcAccountOutput = void
 
 export type SessionMoveInput = {
   readonly sessionID: string
@@ -4636,6 +4669,14 @@ export type ExperimentalSessionSideMetadataOutput = {
   data: { mainSessionID: SessionID; agent?: AgentID | null; model?: ModelRef | null } | null
 }["data"]
 
+export type ExperimentalSessionMigrateArcAccountInput = {
+  readonly source: string
+  readonly target: string
+  readonly confirm?: string | undefined
+}
+
+export type ExperimentalSessionMigrateArcAccountOutput = ArcAccountMigrationResponse["data"]
+
 export type ExperimentalSessionSkillInput = {
   readonly sessionID: string
   readonly id: string
@@ -4890,6 +4931,7 @@ export type IntegrationOauthConnectInput = {
   readonly methodID: string
   readonly answer?: { readonly [x: string]: string | number | boolean | ReadonlyArray<string> } | undefined
   readonly label?: string | undefined
+  readonly experimental?: { readonly reconnectID?: string | undefined } | undefined
 }
 
 export type IntegrationOauthConnectOutput = { location: LocationPublicRef; data: IntegrationAttempt }
@@ -5226,6 +5268,7 @@ export type EventSubscribeInput = {
         | "models-dev.refreshed"
         | "credential.updated"
         | "credential.switched"
+        | "experimental.arc.account.updated"
         | "integration.updated"
         | "provider.updated"
         | "model.updated"
@@ -5892,6 +5935,19 @@ export type WebsearchQueryOutput = {
   location: LocationPublicRef
   data: { providerID: WebSearchID; results: Array<WebSearchResult> }
 }
+
+export type ExperimentalUsageCodexModelsInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalUsageCodexModelsOutput = { location: LocationPublicRef; data: Array<UsageLimitsCodexModels> }
+
+export type ExperimentalUsageCodexInput = {
+  readonly credentialID: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalUsageCodexOutput = { location: LocationPublicRef; data: UsageLimitsCodex | null }
 
 export type ExperimentalUsageLimitsInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

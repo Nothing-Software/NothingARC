@@ -36,26 +36,27 @@ fn wordmark_parts(s: &dyn EggHost, p: &Pal, width: f32, top: Option<f32>, dark: 
     let at = [(stage.x - bx) as f32, (stage.y - by) as f32];
     // The egg's parts come and go at once: their motion is the egg's own.
     let mut boxed = el().key("wordmark-box").w(bw as f32).h(bh as f32).instant_changes();
-    let (stem, weak) = letter_colors(p);
-    let (stem, weak) = (stem.alpha(stem.a * 0.16), weak.alpha(weak.a * 0.16));
-    let still = logo_at(k, stem, weak).key("wordmark").absolute(at[0], at[1]);
-    // While the egg draws the letters (or the board stands in for them), the page's own hide at
-    // once, in the frame the egg's show: never both, never a fade between.
-    boxed = boxed.child(match live {
-        None => still,
-        Some(l) => still.opacity(if l.page.flat == super::Flat::Page { 1.0 } else { 0.0 }).opacity_motion(Anim::INSTANT),
-    });
+    let size = (bh as f32 * 0.62).clamp(20.0, 60.0);
+    boxed = boxed.child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center()
+            .child(opencode_ui::brand::lockup(p, size).key("wordmark"))
+            .opacity(if live.is_none_or(|l| l.page.flat == super::Flat::Page) { 1.0 } else { 0.0 })
+            .opacity_motion(Anim::INSTANT),
+    );
     if live.is_some() {
         boxed = boxed.child(el().key("egg-mid").transition(Transition::none()).absolute(at[0], at[1]).size(234.0 * k, 42.0 * k).effect(gpu::MID).a11y_hidden());
     }
     let state = live.map_or(State::Hidden, |l| l.state);
+    let brand_center = bw as f32 / 2.0;
+    let mark_hit_x = brand_center - size * 0.76;
+    let mark_hit_y = bh as f32 / 2.0;
     // The eyes peek when the pointer comes within 24 units of the hole: a box around that reach,
     // until the egg is out and the panel takes the pointer.
     let near = live.is_none_or(|l| l.state == State::Hidden && l.board.is_none()).then(|| {
         let zone = [HOLE[0] - 24.0, HOLE[1] - 24.0];
         let el = el()
             .key("egg-near")
-            .absolute(at[0] + zone[0] as f32 * k, at[1] + zone[1] as f32 * k)
+            .absolute(mark_hit_x - 24.0 * k, mark_hit_y - 24.0 * k)
             .size(48.0 * k, 48.0 * k)
             .a11y_hidden();
         (el, zone)
@@ -63,9 +64,14 @@ fn wordmark_parts(s: &dyn EggHost, p: &Pal, width: f32, top: Option<f32>, dark: 
     let grip = wordmark::grip(state);
     let grip = (grip != Grip::None).then(|| {
         let (gx, gy, gw, gh) = if grip == Grip::Hidden { (213.0, 8.0, 18.0, 14.0) } else { (234.0, 18.0, 24.0, 24.0) };
+        let position = if grip == Grip::Hidden {
+            [mark_hit_x - gw as f32 * k / 2.0, mark_hit_y - gh as f32 * k / 2.0]
+        } else {
+            [at[0] + gx as f32 * k, at[1] + gy as f32 * k]
+        };
         let el = el()
             .key("egg-grip")
-            .absolute(at[0] + gx as f32 * k, at[1] + gy as f32 * k)
+            .absolute(position[0], position[1])
             .size(gw as f32 * k, gh as f32 * k)
             // The keyboard's way in, where the pointer's is: in the tab order (Desktop's egg is
             // the pointer's alone), Enter or Space plays it as a hand would.
@@ -130,28 +136,6 @@ pub fn wordmark<H: EggHost + 'static>(s: &H, p: &Pal, width: f32, top: Option<f3
         );
     }
     wordmark_row(boxed, lifted)
-}
-
-/// The logo's blocks at `k` points a unit (234 x 42 units): letters in `stem`, the counters'
-/// lower halves in `weak`.
-pub fn logo_at(k: f32, stem: rune::Color, weak: rune::Color) -> El {
-    // x, y, w, h in the logo's 234x42 units; `true` for a counter's lower half.
-    const RECTS: [(f32, f32, f32, f32, bool); 40] = [
-        (0., 6., 24., 6., false), (0., 12., 6., 24., false), (18., 12., 6., 24., false), (6., 30., 12., 6., false), (6., 18., 12., 12., true),
-        (30., 6., 24., 6., false), (30., 12., 6., 30., false), (48., 12., 6., 24., false), (36., 30., 12., 6., false), (36., 18., 12., 12., true),
-        (60., 6., 24., 6., false), (60., 12., 6., 24., false), (78., 12., 6., 12., false), (66., 18., 12., 6., false), (66., 30., 18., 6., false), (66., 24., 18., 6., true),
-        (90., 6., 18., 6., false), (90., 12., 6., 24., false), (108., 12., 6., 24., false), (96., 18., 12., 18., true),
-        (120., 6., 24., 6., false), (120., 12., 6., 18., false), (120., 30., 24., 6., false), (126., 18., 18., 12., true),
-        (150., 6., 24., 6., false), (150., 12., 6., 24., false), (168., 12., 6., 24., false), (156., 30., 12., 6., false), (156., 18., 12., 12., true),
-        (180., 6., 18., 6., false), (198., 0., 6., 36., false), (180., 12., 6., 24., false), (186., 30., 12., 6., false), (186., 18., 12., 12., true),
-        (210., 6., 24., 6., false), (210., 12., 6., 24., false), (228., 12., 6., 12., false), (216., 18., 12., 6., false), (216., 30., 18., 6., false), (216., 24., 18., 6., true),
-    ];
-    // A picture, as Desktop's SVG and canvas are: right to left doesn't mirror it.
-    let mut logo = el().size(78.0 * 3.0 * k, 14.0 * 3.0 * k).dir(rune::Direction::Ltr);
-    for (x, y, w, h, counter) in RECTS {
-        logo = logo.child(el().absolute(x * k, y * k).size(w * k, h * k).fill(if counter { weak } else { stem }));
-    }
-    logo
 }
 
 /// The panel's geometry from arithmetic on its size, as the draft page lays it out: what the egg

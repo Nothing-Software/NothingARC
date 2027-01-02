@@ -99,6 +99,7 @@ fn read_integration(sc: &mut JsonScanner<'_>, depth: usize) -> Result<Integratio
                             id: String::new(),
                             label: "$".to_owned(),
                             method: String::new(),
+                            method_id: None,
                             status: None,
                             identity: None,
                         });
@@ -245,12 +246,14 @@ fn read_status(sc: &mut JsonScanner<'_>, depth: usize) -> Result<Option<Connecti
 fn read_connection(sc: &mut JsonScanner<'_>, depth: usize) -> Result<Connection, String> {
     let (mut credential, mut id, mut label, mut method, mut name, mut status, mut identity) =
         (false, None, None, None, None, None, None);
+    let mut method_id = None;
     sc.read_object(depth, |sc, k, d| {
         match k {
             "type" => credential = sc.read_opt_string(d)?.as_deref() == Some("credential"),
             "id" => id = sc.read_opt_owned(d)?,
             "label" => label = sc.read_opt_owned(d)?,
             "method" => method = sc.read_opt_owned(d)?,
+            "methodID" => method_id = sc.read_opt_owned(d)?,
             "name" => name = sc.read_opt_owned(d)?,
             "status" => status = read_status(sc, d)?,
             "experimental" => {
@@ -270,10 +273,11 @@ fn read_connection(sc: &mut JsonScanner<'_>, depth: usize) -> Result<Connection,
             id: id.unwrap_or_default(),
             label: label.unwrap_or_default(),
             method: method.unwrap_or_default(),
+            method_id,
             status,
             identity,
         });
     }
     let name = name.unwrap_or_default();
-    Ok(Connection { credential: false, label: format!("${name}"), id: name, method: String::new(), status, identity: None })
+    Ok(Connection { credential: false, label: format!("${name}"), id: name, method: String::new(), method_id: None, status, identity: None })
 }

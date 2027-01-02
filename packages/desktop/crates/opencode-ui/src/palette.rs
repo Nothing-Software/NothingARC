@@ -494,6 +494,14 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
         None => { let mode = usize::from(dark); ThemeSrc::Default { mode, blend_bg: default_oc2::color_at(mode, default_oc2::BLEND_BG_SLOT) } }
     };
     let c = |id: Tok| t.color(id);
+    let arc_dark = dark && theme == 0;
+    let elevation = |depth| {
+        if arc_dark {
+            [Shadow::default(), Shadow::default(), Shadow { spread: 1.0, color: c(k!("border-border-base")), ..Shadow::default() }, Shadow::default()]
+        } else {
+            elevation(&c, dark, depth)
+        }
+    };
     let (text, layer2, bg_accent) = (c(k!("text-text-base")), c(k!("background-bg-layer-02")), c(k!("background-bg-accent")));
     let (themed, success, danger, code_bg) = (theme > 0 && !fell_back, c(k!("state-fg-success")), c(k!("state-fg-danger")), c(k!("background-stronger")));
     let (diff_add, diff_del) = if themed { (c(k!("syntax-diff-add")), c(k!("syntax-diff-delete"))) } else { (success, danger) };
@@ -554,11 +562,13 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
         icon_faint: c(k!("icon-icon-faint")), icon_contrast: c(k!("icon-icon-contrast")),
         border: c(k!("border-border-base")), border_muted: c(k!("border-border-muted")),
         hover: c(k!("overlay-simple-overlay-hover")), pressed: c(k!("overlay-simple-overlay-pressed")),
-        scrim: c(k!("overlay-simple-overlay-scrim")), row_active: pick(k!("alpha-light-10"), k!("overlay-simple-overlay-hover")),
+        scrim: c(k!("overlay-simple-overlay-scrim")),
+        row_active: if arc_dark { c(k!("background-bg-layer-04")) } else { pick(k!("alpha-light-10"), k!("overlay-simple-overlay-hover")) },
         info: c(k!("state-fg-info")),
         ring: pick(k!("alpha-light-16"), k!("alpha-dark-12")), shadow: pick(k!("alpha-dark-30"), k!("alpha-dark-8")), shadow_far: pick(k!("alpha-dark-30"), k!("alpha-dark-4")),
-        raised: elevation(&c, dark, 2.0), floating: elevation(&c, dark, 8.0), overlay: elevation(&c, dark, 16.0),
-        frost: t.alpha(c(k!("background-bg-base")), 0.92), success, danger, warning: c(k!("state-fg-warning")), bg_accent,
+        raised: elevation(2.0), floating: elevation(8.0), overlay: elevation(16.0),
+        frost: t.alpha(c(k!("background-bg-base")), if arc_dark { 1.0 } else { 0.92 }),
+        success, danger, warning: c(k!("state-fg-warning")), bg_accent,
         interactive: c(k!("icon-interactive-base")), search_bg: t.alpha(layer2, 0.6),
         inline_code_bg: t.alpha(text, 0.08), selection: t.alpha(c(k!("text-text-accent")), 0.3),
         field_selection: crate::field_selection::field_selection(dark, active_sel, (is_contrast(theme) || (raised && !cfg!(target_os = "macos"))).then(|| (bg_accent, c(k!("text-text-contrast")))), |c, a| t.alpha(c, a)),

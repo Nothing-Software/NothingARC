@@ -96,6 +96,8 @@ pub struct Connection {
     pub label: String,
     /// `key`, `oauth` or `external` for a credential.
     pub method: String,
+    /// The registered OAuth flow, when the server includes it.
+    pub method_id: Option<String>,
     /// Set when the connection needs a fresh sign-in.
     pub status: Option<ConnectionStatus>,
     /// Experimental: the configured identity this sign-in belongs to (`experimental.identity`),
@@ -274,10 +276,10 @@ fn parse_connection(v: &Value) -> Connection {
     let status = connection_status(&v["status"]);
     if credential {
         let identity = s(&v["experimental"], "identity").filter(|id| !id.is_empty());
-        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), method: s(v, "method").unwrap_or_default(), status, identity };
+        return Connection { credential, id: s(v, "id").unwrap_or_default(), label: s(v, "label").unwrap_or_default(), method: s(v, "method").unwrap_or_default(), method_id: s(v, "methodID"), status, identity };
     }
     let name = s(v, "name").unwrap_or_default();
-    Connection { credential, label: format!("${name}"), id: name, method: String::new(), status, identity: None }
+    Connection { credential, label: format!("${name}"), id: name, method: String::new(), method_id: None, status, identity: None }
 }
 
 fn connection_status(v: &Value) -> Option<ConnectionStatus> {
@@ -466,7 +468,20 @@ impl Server {
     }
 
     pub async fn integration(&self, id: &str, dir: Option<&str>) -> Result<Integration, String> {
-        self.call("GET", &format!("/api/integration/{}{}", encode_component(id), location_query(dir)), None).await.map(|v| parse_integration(&v["data"]))
+        let path = format!("/api/integration/{}{}", encode_component(id), location_query(dir));
+        // On a cold local server OpenAI can register just after the first account read.
+        // Give the plugin time to publish its OAuth methods before falling back to API key entry.
+        #[cfg(not(target_arch = "wasm32"))]
+        if id == "openai" && self.is_local() {
+            for delay in [100, 300, 800] {
+                match self.get(&path).await {
+                    Ok(value) => return Ok(parse_integration(&value["data"])),
+                    Err(error) if error.status() == Some(404) => crate::async_task::sleep_async(Duration::from_millis(delay)).await,
+                    Err(error) => return Err(error.to_string()),
+                }
+            }
+        }
+        self.call("GET", &path, None).await.map(|v| parse_integration(&v["data"]))
     }
 
     fn connect_path(id: &str, tail: &str, dir: Option<&str>) -> String {
@@ -489,7 +504,14 @@ impl Server {
 
     /// Starts a browser sign-in (`connect/oauth`).
     pub async fn oauth_connect(&self, id: &str, dir: Option<&str>, method: &str, answer: Option<&Value>) -> Result<Authorization, String> {
+        self.oauth_connect_account(id, dir, method, answer, None).await
+    }
+
+    pub async fn oauth_connect_account(&self, id: &str, dir: Option<&str>, method: &str, answer: Option<&Value>, reconnect: Option<&str>) -> Result<Authorization, String> {
         let mut body = json!({ "methodID": method });
+        if let Some(account) = reconnect {
+            body["experimental"] = json!({ "reconnectID": account });
+        }
         if let Some(a) = answer { body["answer"] = a.clone(); }
         self.call("POST", &Self::connect_path(id, "oauth", dir), Some(body)).await.map(|v| parse_authorization(&v))
     }

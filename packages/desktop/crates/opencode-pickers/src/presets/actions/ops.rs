@@ -117,6 +117,10 @@ pub(super) fn init_open(s: &mut dyn PresetOps) {
     }
     s.pickers_mut().preset_menu.reset();
     super::super::details::dismiss(s.pickers_mut());
+    // Choose the initial row only after the account's models have arrived.
+    if s.pickers().access.as_ref().is_some_and(|access| access.request != 0) {
+        return;
+    }
     let recent = s.recent_at_open();
     s.pickers_mut().preset_menu.recent = recent;
     let start = {
@@ -130,10 +134,10 @@ pub(super) fn init_open(s: &mut dyn PresetOps) {
 
 fn prepare_apply_preset(pk: &mut Pickers, preset: &Preset, selected: &mut Selection) -> bool {
     let std_key = preset.key();
-    let target_key = pk
-        .speed_model_key(&std_key, preset.speed.as_deref())
-        .unwrap_or_else(|| std_key.clone());
-    let Some(m) = pk.catalog.models.find_key(&target_key) else {
+    let Some(target_key) = pk.speed_model_key(&std_key, preset.speed.as_deref()) else {
+        return false;
+    };
+    let Some(m) = pk.catalog.models.find_key(&target_key).filter(|m| pk.allowed(m)) else {
         return false;
     };
     let variant = m

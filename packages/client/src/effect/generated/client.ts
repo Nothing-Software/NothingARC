@@ -41,6 +41,8 @@ import type {
   SessionSwitchModelOutput,
   SessionUpdateInput,
   SessionUpdateOutput,
+  SessionArcAccountInput,
+  SessionArcAccountOutput,
   SessionMoveInput,
   SessionMoveOutput,
   SessionPromptInput,
@@ -103,6 +105,8 @@ import type {
   ExperimentalSessionSideListOutput,
   ExperimentalSessionSideMetadataInput,
   ExperimentalSessionSideMetadataOutput,
+  ExperimentalSessionMigrateArcAccountInput,
+  ExperimentalSessionMigrateArcAccountOutput,
   ExperimentalSessionSkillInput,
   ExperimentalSessionSkillOutput,
   ExperimentalSessionWaitInput,
@@ -393,6 +397,10 @@ import type {
   WebsearchProvidersOutput,
   WebsearchQueryInput,
   WebsearchQueryOutput,
+  ExperimentalUsageCodexModelsInput,
+  ExperimentalUsageCodexModelsOutput,
+  ExperimentalUsageCodexInput,
+  ExperimentalUsageCodexOutput,
   ExperimentalUsageLimitsInput,
   ExperimentalUsageLimitsOutput,
   ExperimentalFlagGetInput,
@@ -537,6 +545,7 @@ const EndpointSessionCreate = (raw: RawClient["server.session"]) => (input?: Ses
         title: input?.["title"],
         agent: input?.["agent"],
         model: input?.["model"],
+        arcPinPrimaryChatGPT: input?.["arcPinPrimaryChatGPT"],
         location: input?.["location"],
         metadata: input?.["metadata"],
         permissions: input?.["permissions"],
@@ -600,6 +609,14 @@ const EndpointSessionUpdate = (raw: RawClient["server.session"]) => (input: Sess
         permissions: input["permissions"],
         archived: input["archived"],
       },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointSessionArcAccount = (raw: RawClient["server.session"]) => (input: SessionArcAccountInput) =>
+  preserveEffect<SessionArcAccountOutput>()(
+    raw["session.arcAccount"]({
+      params: { sessionID: input["sessionID"] },
+      payload: { accountID: input["accountID"], experimental: input["experimental"] },
     }).pipe(Effect.mapError(mapClientError)),
   )
 
@@ -845,6 +862,7 @@ const adaptGroupSession = (raw: RawClient["server.session"]) => ({
   switchAgent: EndpointSessionSwitchAgent(raw),
   switchModel: EndpointSessionSwitchModel(raw),
   update: EndpointSessionUpdate(raw),
+  arcAccount: EndpointSessionArcAccount(raw),
   move: EndpointSessionMove(raw),
   prompt: EndpointSessionPrompt(raw),
   command: EndpointSessionCommand(raw),
@@ -940,6 +958,17 @@ const EndpointExperimentalSessionSideMetadata =
   (raw: RawClient["server.session"]) => (input: ExperimentalSessionSideMetadataInput) =>
     preserveEffect<ExperimentalSessionSideMetadataOutput>()(
       raw["session.side.metadata"]({ params: { sessionID: input["sessionID"] } }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
+const EndpointExperimentalSessionMigrateArcAccount =
+  (raw: RawClient["server.session"]) => (input: ExperimentalSessionMigrateArcAccountInput) =>
+    preserveEffect<ExperimentalSessionMigrateArcAccountOutput>()(
+      raw["session.migrateArcAccount"]({
+        payload: { source: input["source"], target: input["target"], confirm: input["confirm"] },
+      }).pipe(
         Effect.mapError(mapClientError),
         Effect.map((value) => value.data),
       ),
@@ -1047,6 +1076,7 @@ const adaptGroupExperimentalSession = (raw: RawClient["server.session"]) => ({
     list: EndpointExperimentalSessionSideList(raw),
     metadata: EndpointExperimentalSessionSideMetadata(raw),
   },
+  migrateArcAccount: EndpointExperimentalSessionMigrateArcAccount(raw),
   skill: EndpointExperimentalSessionSkill(raw),
   wait: EndpointExperimentalSessionWait(raw),
   contextUsage: EndpointExperimentalSessionContextUsage(raw),
@@ -1278,7 +1308,12 @@ const EndpointIntegrationOauthConnect =
       raw["integration.oauth.connect"]({
         params: { integrationID: input["integrationID"] },
         query: { location: input["location"] },
-        payload: { methodID: input["methodID"], answer: input["answer"], label: input["label"] },
+        payload: {
+          methodID: input["methodID"],
+          answer: input["answer"],
+          label: input["label"],
+          experimental: input["experimental"],
+        },
       }).pipe(Effect.mapError(mapClientError)),
     )
 
@@ -2509,12 +2544,28 @@ const adaptGroupWebsearch = (raw: RawClient["server.websearch"]) => ({
   query: EndpointWebsearchQuery(raw),
 })
 
+const EndpointExperimentalUsageCodexModels =
+  (raw: RawClient["server.usage"]) => (input?: ExperimentalUsageCodexModelsInput) =>
+    preserveEffect<ExperimentalUsageCodexModelsOutput>()(
+      raw["usage.codexModels"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalUsageCodex = (raw: RawClient["server.usage"]) => (input: ExperimentalUsageCodexInput) =>
+  preserveEffect<ExperimentalUsageCodexOutput>()(
+    raw["usage.codex"]({
+      params: { credentialID: input["credentialID"] },
+      query: { location: input["location"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
 const EndpointExperimentalUsageLimits = (raw: RawClient["server.usage"]) => (input?: ExperimentalUsageLimitsInput) =>
   preserveEffect<ExperimentalUsageLimitsOutput>()(
     raw["usage.limits"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
   )
 
 const adaptGroupExperimentalUsage = (raw: RawClient["server.usage"]) => ({
+  codexModels: EndpointExperimentalUsageCodexModels(raw),
+  codex: EndpointExperimentalUsageCodex(raw),
   limits: EndpointExperimentalUsageLimits(raw),
 })
 

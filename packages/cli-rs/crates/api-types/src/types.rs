@@ -831,6 +831,7 @@ pub struct SessionCreateInput {
     pub title: Option<Option<String>>,
     pub agent: Option<Option<AgentID>>,
     pub model: Option<Option<ModelRef>>,
+    pub arc_pin_primary_chat_gpt: Option<bool>,
     pub location: Option<Option<LocationPublicRef>>,
     pub metadata: Option<Option<SessionMetadata>>,
     pub permissions: Option<Option<PermissionRuleset>>,
@@ -894,6 +895,22 @@ pub struct SessionUpdateInput {
     pub metadata: Option<SessionMetadata>,
     pub permissions: Option<PermissionRuleset>,
     pub archived: Option<bool>,
+}
+
+string_type!(CredentialID, "`Credential.ID`");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SessionArcAccountInputExperimental {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<bool>,
+}
+
+/// Input of `Client::session_arc_account`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SessionArcAccountInput {
+    pub session_id: SessionID,
+    pub account_id: Option<CredentialID>,
+    pub experimental: Option<SessionArcAccountInputExperimental>,
 }
 
 literal_enum! {
@@ -1370,8 +1387,6 @@ pub struct SessionMessageAssistantTime {
     #[serde(default, serialize_with = "crate::ser::option_number", skip_serializing_if = "Option::is_none")]
     pub completed: Option<f64>,
 }
-
-string_type!(CredentialID, "`Credential.ID`");
 
 /// `Session.Message.Native`
 pub type SessionMessageNative = IndexMap<String, serde_json::Value>;
@@ -3171,6 +3186,24 @@ pub struct ExperimentalSessionSideMetadataOutput2 {
 
 /// Output of `Client::experimental_session_side_metadata`.
 pub type ExperimentalSessionSideMetadataOutput = Option<ExperimentalSessionSideMetadataOutput2>;
+
+/// Input of `Client::experimental_session_migrate_arc_account`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalSessionMigrateArcAccountInput {
+    pub source: CredentialID,
+    pub target: CredentialID,
+    pub confirm: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalSessionMigrateArcAccountOutput {
+    pub count: i64,
+    pub revision: String,
+    #[serde(rename = "sourceLabel")]
+    pub source_label: String,
+    #[serde(rename = "targetLabel")]
+    pub target_label: String,
+}
 
 /// Input of `Client::experimental_session_skill`.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -7247,6 +7280,8 @@ pub struct ConnectionCredentialInfo {
     pub id: CredentialID,
     pub label: String,
     pub method: ConnectionCredentialInfoMethod,
+    #[serde(rename = "methodID", default, skip_serializing_if = "Option::is_none")]
+    pub method_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<ConnectionStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7364,6 +7399,12 @@ pub struct IntegrationConnectExternalInput {
     pub label: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct IntegrationOauthConnectInputExperimental {
+    #[serde(rename = "reconnectID", default, skip_serializing_if = "Option::is_none")]
+    pub reconnect_id: Option<CredentialID>,
+}
+
 /// Input of `Client::integration_oauth_connect`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct IntegrationOauthConnectInput {
@@ -7372,6 +7413,7 @@ pub struct IntegrationOauthConnectInput {
     pub method_id: IntegrationMethodID,
     pub answer: Option<FormAnswer>,
     pub label: Option<String>,
+    pub experimental: Option<IntegrationOauthConnectInputExperimental>,
 }
 
 string_type!(IntegrationAttemptID, "`Integration.AttemptID`");
@@ -8791,6 +8833,25 @@ pub struct CredentialSwitched {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<LocationRef>,
     pub data: CredentialSwitchedData,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalArcAccountUpdatedData {
+    #[serde(rename = "sessionID", default)]
+    pub session_id: Option<SessionID>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalArcAccountUpdated {
+    pub id: EventID,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub created: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<IndexMap<String, serde_json::Value>>,
+    pub r#type: tag::ExperimentalArcAccountUpdated,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<LocationRef>,
+    pub data: ExperimentalArcAccountUpdatedData,
 }
 
 /// Any value but `null`.
@@ -10299,6 +10360,7 @@ pub enum V2Event {
     ModelsDevRefreshed(ModelsDevRefreshed),
     CredentialUpdated(CredentialUpdated),
     CredentialSwitched(CredentialSwitched),
+    ExperimentalArcAccountUpdated(ExperimentalArcAccountUpdated),
     IntegrationUpdated(IntegrationUpdated),
     ProviderUpdated(ProviderUpdated),
     ModelUpdated(ModelUpdated),
@@ -10421,6 +10483,7 @@ impl V2Event {
             Some("models-dev.refreshed") => raw.variant().map(Self::ModelsDevRefreshed),
             Some("credential.updated") => raw.variant().map(Self::CredentialUpdated),
             Some("credential.switched") => raw.variant().map(Self::CredentialSwitched),
+            Some("experimental.arc.account.updated") => raw.variant().map(Self::ExperimentalArcAccountUpdated),
             Some("integration.updated") => raw.variant().map(Self::IntegrationUpdated),
             Some("provider.updated") => raw.variant().map(Self::ProviderUpdated),
             Some("model.updated") => raw.variant().map(Self::ModelUpdated),
@@ -10539,6 +10602,7 @@ impl V2Event {
             Self::ModelsDevRefreshed(value) => value.r#type.as_str(),
             Self::CredentialUpdated(value) => value.r#type.as_str(),
             Self::CredentialSwitched(value) => value.r#type.as_str(),
+            Self::ExperimentalArcAccountUpdated(value) => value.r#type.as_str(),
             Self::IntegrationUpdated(value) => value.r#type.as_str(),
             Self::ProviderUpdated(value) => value.r#type.as_str(),
             Self::ModelUpdated(value) => value.r#type.as_str(),
@@ -10655,6 +10719,7 @@ impl V2Event {
             Self::ModelsDevRefreshed(value) => value.id.as_str(),
             Self::CredentialUpdated(value) => value.id.as_str(),
             Self::CredentialSwitched(value) => value.id.as_str(),
+            Self::ExperimentalArcAccountUpdated(value) => value.id.as_str(),
             Self::IntegrationUpdated(value) => value.id.as_str(),
             Self::ProviderUpdated(value) => value.id.as_str(),
             Self::ModelUpdated(value) => value.id.as_str(),
@@ -10771,6 +10836,7 @@ impl V2Event {
             Self::ModelsDevRefreshed(value) => Some(value.created),
             Self::CredentialUpdated(value) => Some(value.created),
             Self::CredentialSwitched(value) => Some(value.created),
+            Self::ExperimentalArcAccountUpdated(value) => Some(value.created),
             Self::IntegrationUpdated(value) => Some(value.created),
             Self::ProviderUpdated(value) => Some(value.created),
             Self::ModelUpdated(value) => Some(value.created),
@@ -10886,6 +10952,7 @@ impl V2Event {
             Self::ModelsDevRefreshed(value) => value.metadata.as_ref(),
             Self::CredentialUpdated(value) => value.metadata.as_ref(),
             Self::CredentialSwitched(value) => value.metadata.as_ref(),
+            Self::ExperimentalArcAccountUpdated(value) => value.metadata.as_ref(),
             Self::IntegrationUpdated(value) => value.metadata.as_ref(),
             Self::ProviderUpdated(value) => value.metadata.as_ref(),
             Self::ModelUpdated(value) => value.metadata.as_ref(),
@@ -11050,6 +11117,7 @@ impl V2Event {
             | Self::ModelsDevRefreshed(_)
             | Self::CredentialUpdated(_)
             | Self::CredentialSwitched(_)
+            | Self::ExperimentalArcAccountUpdated(_)
             | Self::IntegrationUpdated(_)
             | Self::ProviderUpdated(_)
             | Self::ModelUpdated(_)
@@ -11166,6 +11234,7 @@ impl V2Event {
             | Self::ModelsDevRefreshed(_)
             | Self::CredentialUpdated(_)
             | Self::CredentialSwitched(_)
+            | Self::ExperimentalArcAccountUpdated(_)
             | Self::IntegrationUpdated(_)
             | Self::ProviderUpdated(_)
             | Self::ModelUpdated(_)
@@ -11282,6 +11351,7 @@ impl V2Event {
             | Self::ModelsDevRefreshed(_)
             | Self::CredentialUpdated(_)
             | Self::CredentialSwitched(_)
+            | Self::ExperimentalArcAccountUpdated(_)
             | Self::IntegrationUpdated(_)
             | Self::ProviderUpdated(_)
             | Self::ModelUpdated(_)
@@ -11352,6 +11422,7 @@ pub enum EventKind {
     ModelsDevRefreshed,
     CredentialUpdated,
     CredentialSwitched,
+    ExperimentalArcAccountUpdated,
     IntegrationUpdated,
     ProviderUpdated,
     ModelUpdated,
@@ -11462,7 +11533,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// How many kinds there are, `Unknown` included.
-    pub const COUNT: usize = 110;
+    pub const COUNT: usize = 111;
 
     /// The kind an event whose `type` is `tag` decodes to.
     pub fn from_tag(tag: &str) -> Self {
@@ -11471,6 +11542,7 @@ impl EventKind {
             "models-dev.refreshed" => Self::ModelsDevRefreshed,
             "credential.updated" => Self::CredentialUpdated,
             "credential.switched" => Self::CredentialSwitched,
+            "experimental.arc.account.updated" => Self::ExperimentalArcAccountUpdated,
             "integration.updated" => Self::IntegrationUpdated,
             "provider.updated" => Self::ProviderUpdated,
             "model.updated" => Self::ModelUpdated,
@@ -11594,6 +11666,7 @@ impl V2Event {
             Self::ModelsDevRefreshed(_) => EventKind::ModelsDevRefreshed,
             Self::CredentialUpdated(_) => EventKind::CredentialUpdated,
             Self::CredentialSwitched(_) => EventKind::CredentialSwitched,
+            Self::ExperimentalArcAccountUpdated(_) => EventKind::ExperimentalArcAccountUpdated,
             Self::IntegrationUpdated(_) => EventKind::IntegrationUpdated,
             Self::ProviderUpdated(_) => EventKind::ProviderUpdated,
             Self::ModelUpdated(_) => EventKind::ModelUpdated,
@@ -13828,6 +13901,60 @@ pub struct WebsearchQueryOutput {
     pub data: WebsearchQueryOutputData,
 }
 
+/// Input of `Client::experimental_usage_codex_models`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalUsageCodexModelsInput {
+    pub location: Option<LocationQueryInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct UsageLimitsCodexModels {
+    #[serde(rename = "credentialID")]
+    pub credential_id: CredentialID,
+    #[serde(default)]
+    pub models: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalUsageCodexModelsOutput {
+    pub location: LocationPublicRef,
+    pub data: Vec<UsageLimitsCodexModels>,
+}
+
+/// Input of `Client::experimental_usage_codex`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalUsageCodexInput {
+    pub credential_id: CredentialID,
+    pub location: Option<LocationQueryInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct UsageLimitsCodexWindowsItem {
+    pub minutes: i64,
+    #[serde(rename = "usedPercent", serialize_with = "crate::ser::number")]
+    pub used_percent: f64,
+    #[serde(rename = "resetsAt", default, serialize_with = "crate::ser::option_number")]
+    pub resets_at: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct UsageLimitsCodex {
+    #[serde(rename = "credentialID")]
+    pub credential_id: CredentialID,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(rename = "observedAt", serialize_with = "crate::ser::number")]
+    pub observed_at: f64,
+    pub windows: Vec<UsageLimitsCodexWindowsItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalUsageCodexOutput {
+    pub location: LocationPublicRef,
+    #[serde(default)]
+    pub data: Option<UsageLimitsCodex>,
+}
+
 /// Input of `Client::experimental_usage_limits`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalUsageLimitsInput {
@@ -15931,6 +16058,7 @@ pub mod tag {
         CredentialSwitched = "credential.switched", CredentialUpdated = "credential.updated", Cron = "cron",
         Delta = "delta", Detail = "detail", Directory = "directory", Disabled = "disabled", Document = "document",
         Env = "env", Error = "error", Event = "event", Every = "every",
+        ExperimentalArcAccountUpdated = "experimental.arc.account.updated",
         ExperimentalJobUpdated = "experimental.job.updated", ExperimentalMcpEvent = "experimental.mcp.event",
         ExperimentalPushUpdated = "experimental.push.updated", ExperimentalSpaceDeleted = "experimental.space.deleted",
         ExperimentalSpaceResync = "experimental.space.resync", ExperimentalSpaceUpdated = "experimental.space.updated",

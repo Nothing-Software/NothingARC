@@ -1,10 +1,10 @@
 {
   "groups": [
     {
-      "name": "OpenCode",
+      "name": "ARC",
       "layers": [
         {
-          "name": "OpenCode",
+          "name": "ARC",
           "image-name": "icon.png",
           "glass": false
         }

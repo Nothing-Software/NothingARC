@@ -145,9 +145,12 @@ fn list_section_inner(
                                 Vec::new()
                             };
                             let offer = row_offer(pk, r.model, r.preset.speed.as_deref());
+                            let speed_key = r.preset.speed.as_deref()
+                                .and_then(|speed| pk.speed_model_key(&r.model.key, Some(speed)));
                             group = group.child(render_row(PresetRowData {
                                 r,
-                                provider: (!heading.names_provider()).then(|| super::provider_name(pk, r.model)),
+                                provider: pk.model_owner(speed_key.as_deref().unwrap_or(&r.model.key))
+                                    .or_else(|| (!heading.names_provider()).then(|| super::provider_name(pk, r.model))),
                                 number: (slot <= PRESET_SLOTS).then_some(slot),
                                 is_active,
                                 is_cur,

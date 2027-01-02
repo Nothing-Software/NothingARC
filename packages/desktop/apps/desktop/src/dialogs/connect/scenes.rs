@@ -14,11 +14,11 @@ use crate::App;
 
 fn oauth(id: &str, label: &str) -> Method { Method { kind: MethodKind::Oauth, id: Some(id.into()), label: Some(label.into()), form: vec![] } }
 fn api_key_method() -> Method { Method { id: Some("api".into()), kind: MethodKind::Key, label: Some("API key".into()), form: vec![] } }
-fn sel(method: Method) -> Sel { Sel { attempt: 2, catalog: Rc::new(Catalog { integration: None, methods: vec![method] }), method: 0, answer: None } }
+fn sel(method: Method) -> Sel { Sel { attempt: 2, catalog: Rc::new(Catalog { integration: None, methods: vec![method] }), method: 0, answer: None, reconnect: None } }
 fn connect(state: State) -> Step { Step::Connect { back: ReturnTo::Picker, copied: None, connect: state } }
 
 fn console_catalog() -> (Method, Method, Rc<Catalog>) {
-    let (device, key) = (oauth("device", "Sign in with OpenCode"), api_key_method());
+    let (device, key) = (oauth("device", "Sign in with Anomaly"), api_key_method());
     let catalog = Rc::new(Catalog { integration: None, methods: vec![device.clone(), key.clone()] });
     (device, key, catalog)
 }
@@ -76,7 +76,7 @@ fn multi_models(s: &mut App) {
     use opencode_kit::integration::Integration;
     seed_catalogs(
         s,
-        vec![Integration { id: "opencode".into(), name: "OpenCode".into(), ..Default::default() }],
+        vec![Integration { id: "opencode".into(), name: "Anomaly".into(), ..Default::default() }],
         vec![
             ProviderInfo { id: "ws-openai".into(), name: "Acme / OpenAI".into(), integration: Some("opencode".into()) },
             ProviderInfo { id: "ws-anthropic".into(), name: "Acme / Anthropic".into(), integration: Some("opencode".into()) },
@@ -126,27 +126,27 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     }),
     ("connect-console-key", |s| {
         let (_, key, catalog) = console_catalog();
-        let sel = Sel { attempt: 1, catalog, method: 1, answer: None };
+        let sel = Sel { attempt: 1, catalog, method: 1, answer: None, reconnect: None };
         super::preview_step(s, "opencode", connect(State::Entering(sel, Signin::Key(key), None)));
     }),
     ("connect-console-signin", |s| {
         let (method, _, catalog) = console_catalog();
-        let sel = Sel { attempt: 1, catalog, method: 0, answer: None };
+        let sel = Sel { attempt: 1, catalog, method: 0, answer: None, reconnect: None };
         let auth = browser_auth("con_console", "https://opencode.ai/console/device?user_code=ABCD-1234", "Confirm this code in your browser: ABCD-1234", false, None);
         super::preview_step(s, "opencode", connect(State::Waiting(sel, Signin::Browser { method, auth, failed: false, paste: Paste::Unsupported })));
     }),
     // An unfunded workspace with no Go and no providers of its own: after the sign-in's
-    // re-sync, OpenCode lists only free models (opencode-console#10374).
+    // re-sync, Anomaly lists only free models (opencode-console#10374).
     ("connect-console-unfunded", |s| {
         use opencode_feature_connect::{CatalogRead, ConnectReply, SyncAfter, apply_reply};
         use opencode_kit::integration::{Connection, Integration};
-        let method = oauth("device", "Sign in with OpenCode");
+        let method = oauth("device", "Sign in with Anomaly");
         let signin = Signin::Key(method.clone());
         super::preview_step(s, "opencode", connect(State::Refreshing(sel(method), signin)));
-        let credential = Connection { credential: true, id: "cred-personal".into(), label: "Personal".into(), method: "oauth".into(), status: None, identity: None };
+        let credential = Connection { credential: true, id: "cred-personal".into(), label: "Personal".into(), method: "oauth".into(), method_id: None, status: None, identity: None };
         let read = CatalogRead {
-            integrations: Some(vec![Integration { id: "opencode".into(), name: "OpenCode".into(), connections: vec![credential], ..Default::default() }]),
-            providers: Some(serde_json::json!([{ "id": "opencode", "name": "Personal / OpenCode", "integrationID": "opencode" }])),
+            integrations: Some(vec![Integration { id: "opencode".into(), name: "Anomaly".into(), connections: vec![credential], ..Default::default() }]),
+            providers: Some(serde_json::json!([{ "id": "opencode", "name": "Personal / Anomaly", "integrationID": "opencode" }])),
             models: Some(serde_json::json!([
                 { "id": "big-pickle", "providerID": "opencode", "name": "Big Pickle", "cost": [{ "input": 0.0 }] },
                 { "id": "minimax-free", "providerID": "opencode", "name": "MiniMax M2.5 Free", "cost": [{ "input": 0.0 }] },
@@ -191,8 +191,8 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         crate::scenes::open_scene(s);
         s.composer_ext.pickers.catalog.set_provider_order(vec!["opencode".into()]);
         s.composer_ext.pickers.catalog.set_models(vec![
-            scene_model("opencode", "OpenCode", "big-pickle", "Big Pickle (free)", true, true),
-            scene_model("opencode", "OpenCode", "minimax-free", "MiniMax M2.5 Free", true, false),
+            scene_model("opencode", "Anomaly", "big-pickle", "Big Pickle (free)", true, true),
+            scene_model("opencode", "Anomaly", "minimax-free", "MiniMax M2.5 Free", true, false),
         ]);
         super::unpaid::preview(s);
     }),

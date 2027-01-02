@@ -285,7 +285,10 @@ pub(super) fn valid_presets_inner<'a>(pk: &'a Pickers, agent: &str) -> Vec<Valid
                 .catalog
                 .models
                 .find_key(&preset.key())
-                .filter(|m| !m.is_speed() && pk.prefs.visibility(&m.key) != Some(false))?;
+                .filter(|m| !m.is_speed() && pk.allowed(m) && pk.prefs.visibility(&m.key) != Some(false))?;
+            if preset.speed.is_some() && pk.speed_model_key(&model.key, preset.speed.as_deref()).is_none() {
+                return None;
+            }
             preset.variant = model.resolve_effort(preset.variant.as_deref()).map(str::to_owned);
             Some(ValidPreset {
                 preset,

@@ -117,7 +117,16 @@ impl<'de> Visitor<'de> for ProvidersVisitor {
         let mut order = Vec::with_capacity(seq.size_hint().unwrap_or(0));
         while let Some(p) = seq.next_element::<WireProvider>()? {
             let Some(id) = p.id else { continue };
-            if let Some(name) = p.name && !name.is_empty() && name != id { names.insert(id.clone(), name); }
+            if matches!(id.as_str(), "opencode" | "opencode-go") {
+                let fallback = if id == "opencode-go" { "Anomaly Go" } else { "Anomaly" };
+                let name = p.name.as_deref().filter(|name| !name.is_empty() && *name != id);
+                let label = name.map_or_else(|| fallback.to_owned(), |name| {
+                    opencode_i18n::arc_copy("provider.connect.opencode.name", name).into_owned()
+                });
+                names.insert(id.clone(), label);
+            } else if let Some(name) = p.name && !name.is_empty() && name != id {
+                names.insert(id.clone(), name);
+            }
             if let Some(integration) = p.integration_id && !integration.is_empty() {
                 integrations.insert(id.clone(), integration);
             }

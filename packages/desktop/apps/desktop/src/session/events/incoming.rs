@@ -181,6 +181,8 @@ fn message(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             if let crate::Source::Live { server, .. } = Tracked::untracked(&s.source) {
                 server.invalidate_inflight_gets();
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::view::accounts::binding_updated(s, None);
             let active_server = crate::servers::runtime::active(s).clone();
             // Match official `case "server.connected"` (`packages/client/src/solid/data.ts:706-745`):
             // keep brief transient reconnects lean via `ensure_active` (retrying only missing/failed
@@ -232,6 +234,8 @@ fn message(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
         // The first open: the link was never down, but the health poll can stand down now.
         Incoming::Opened => {
             reconnect::back(s);
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::view::accounts::discover(s, None);
             reconnect::sync_current_retry_wakes(s, tx);
             crate::inbox_model::retry_failed_archived(s);
             let active_server = crate::servers::runtime::active(s).clone();

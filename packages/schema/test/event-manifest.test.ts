@@ -56,7 +56,13 @@ describe("public event manifest", () => {
     expect(EventManifest.Latest.get("agent.updated")).toBe(Agent.Event.Updated)
     expect(EventManifest.Latest.get("project.updated")).toBe(Project.Event.Updated)
     expect(Agent.Event.Definitions).toEqual([Agent.Event.Updated])
-    expect(Credential.Event.Definitions).toEqual([Credential.Event.Updated, Credential.Event.Switched])
+    expect(Credential.Event.Definitions).toEqual([
+      Credential.Event.Updated,
+      Credential.Event.Switched,
+      Credential.Event.BindingUpdated,
+    ])
+    expect(EventManifest.Server.get("experimental.arc.account.updated")).toBe(Credential.Event.BindingUpdated)
+    expect(EventManifest.Durable.has("experimental.arc.account.updated")).toBe(false)
     expect(Project.Event.Definitions).toEqual([Project.Event.Updated])
     expect(Config.Event.Definitions).toEqual([Config.Event.Updated])
     expect(FileSystem.Event.Definitions).toEqual([FileSystem.Event.Changed])

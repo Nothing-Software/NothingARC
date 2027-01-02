@@ -1,4 +1,5 @@
 import { Integration } from "@opencode/schema/integration"
+import { Credential } from "@opencode/schema/credential"
 import { Location } from "@opencode/schema/location"
 import { Form } from "@opencode/schema/form"
 import { Schema } from "effect"
@@ -108,6 +109,16 @@ export const IntegrationGroup = HttpApiGroup.make("server.integration")
         methodID: Integration.MethodID,
         answer: Schema.optional(Form.Answer),
         label: Schema.optional(Schema.String),
+        experimental: Schema.optional(
+          Schema.Struct({
+            reconnectID: Schema.optional(
+              Credential.ID.annotate({
+                description:
+                  "Existing ChatGPT or Codex credential to reauthorize. Experimental: may change without compatibility guarantees.",
+              }),
+            ),
+          }),
+        ),
       }),
       success: Location.response(Integration.Attempt),
       error: InvalidRequestError,
