@@ -76,7 +76,15 @@ pub fn motion_log() -> Option<PathBuf> {
     Some(logs()?.join("motion.jsonl"))
 }
 
-/// ARC has no desktop update store.
+/// Staged updates are disposable and live outside the installation and the user database.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn updates() -> Option<PathBuf> {
+    let app = app()?;
+    #[cfg(target_os = "macos")]
+    let app = app.sibling(opencode_feature_updater::mac::TEAM_BUNDLE_ID);
+    Some(app.cache().join("Updates"))
+}
+#[cfg(target_arch = "wasm32")]
 #[inline]
 pub fn updates() -> Option<PathBuf> { None }
 

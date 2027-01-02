@@ -199,7 +199,7 @@ fn resolve_https_redirect(current_url: &str, location: &str) -> Result<String, T
 
 impl Transport for NetTrustTransport {
     fn get(&self, req: &HttpRequest) -> Result<HttpResponse, TransportError> {
-        if !allowed_update_url(&req.url) {
+        if !allowed_update_url(&req.url) || !crate::release::allowed(&req.url) {
             return Err(TransportError::Policy(format!(
                 "refusing disallowed update URL: {}",
                 req.url
@@ -240,6 +240,9 @@ impl Transport for NetTrustTransport {
                 )));
             };
             current_url = resolve_https_redirect(&current_url, loc)?;
+            if !crate::release::allowed_redirect(&current_url) {
+                return Err(TransportError::RedirectRefused("unexpected ARC release host".to_owned()));
+            }
         }
         Err(TransportError::RedirectRefused(
             "too many HTTPS redirects".to_owned(),

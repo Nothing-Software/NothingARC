@@ -1,15 +1,14 @@
-//! OpenCode-specific `rune_update` configuration: dual-protocol `AnomalyFeed`
-//! (`anoma.ly/release` and `opencode.ai/update`), trust policies, and host hooks.
+//! ARC updates use the native Rune engine and the signed Nothing ARC GitHub release.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::release;
 use rune_update::config::{
     DEFAULT_CHECK_INTERVAL, DEFAULT_INITIAL_DELAY, DEFAULT_MANIFEST_TIMEOUT,
     UpdaterConfig as RuneUpdaterConfig,
 };
-const DEFAULT_SERVICE_URL: &str = "https://opencode.ai/update";
-use rune_update::feed::{AnomalyFeed, AnomalyProtocol, Feed, allowed_update_url, is_loopback_http};
+use rune_update::feed::{Feed, allowed_update_url, is_loopback_http};
 use rune_update::hooks::{ExternalOpen, ProfileLease, UpdateHooks};
 use rune_update::model::BuildChannel;
 use rune_update::trust::{MacTeamPolicy, SignatureMode, TrustPolicy, WindowsPublisherPolicy};
@@ -17,20 +16,17 @@ use rune_update::trust::{MacTeamPolicy, SignatureMode, TrustPolicy, WindowsPubli
 #[cfg(target_os = "linux")]
 use crate::config_os::{linux_package_name, linux_wm_class};
 
-/// Channel bundle IDs eligible for macOS team updates (`packages/desktop/src/main/identity.ts`).
-pub const TEAM_BUNDLE_ID: &str = match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
-    Some(ch) if matches!(ch.as_bytes(), b"stable") => "ai.opencode.desktop",
-    Some(ch) if matches!(ch.as_bytes(), b"beta") => "anomaly.opencode-rune.beta",
-    _ => "ai.opencode.desktop.dev",
+pub const TEAM_BUNDLE_ID: &str = "software.nothing.arc";
+const MAC_SIGNING_TEAM: &str = match option_env!("ARC_MAC_TEAM_ID") {
+    Some(team) => team,
+    None => "",
 };
-
-const MAC_SIGNING_TEAM: &str = "5NZ4Q7NXJ4";
 pub(crate) const LEGACY_ENV_PREFIX: &str = "OPENCODE_UPDATE";
-const HELPER_PREFIX: &str = "opencode-update-helper-";
+const HELPER_PREFIX: &str = "nothing-arc-update-helper-";
 
 pub(crate) const GUI_EXE_NAMES: &[&str] = &[
-    "OpenCode",
-    "OpenCode Dev",
+    "ARC",
+    "Nothing ARC",
     "opencode-desktop",
     "opencode-dev",
     "opencode-dev-local",
@@ -66,14 +62,7 @@ pub(crate) fn debug_feed() -> Option<String> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        env("OPENCODE_RUNE_UPDATE_FEED").or_else(|| env("OPENCODE_RUNE_RELEASE_URL"))
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        env("OPENCODE_RUNE_UPDATE_FEED")
-    }
+    env("OPENCODE_RUNE_UPDATE_FEED").filter(|url| is_loopback_http(url))
 }
 
 #[cfg(target_os = "macos")]
@@ -125,7 +114,11 @@ fn has_nix_macos_bundle_id(exe: &std::path::Path) -> bool {
         return false;
     };
     let mut buf = Vec::new();
-    if file.take(INFO_PLIST_MAX_BYTES).read_to_end(&mut buf).is_err() {
+    if file
+        .take(INFO_PLIST_MAX_BYTES)
+        .read_to_end(&mut buf)
+        .is_err()
+    {
         return false;
     }
     buf.windows(NIX_MACOS_BUNDLE_ID_TAG.len())
@@ -164,55 +157,7 @@ pub(crate) fn is_nix_install() -> bool {
 }
 
 pub(crate) fn active_service_url() -> String {
-    debug_feed().unwrap_or_else(|| DEFAULT_SERVICE_URL.to_owned())
-}
-
-fn is_unified_service(service_base: &str) -> bool {
-    let Some((_, rest)) = service_base.split_once("://") else {
-        return false;
-    };
-    let without_qf = rest.split(['?', '#']).next().unwrap_or_default();
-    let (authority, path) = match without_qf.find('/') {
-        Some(idx) => (&without_qf[..idx], &without_qf[idx..]),
-        None => (without_qf, ""),
-    };
-    let host = authority
-        .strip_prefix('[')
-        .and_then(|s| s.split_once(']').map(|(h, _)| h))
-        .unwrap_or_else(|| authority.split(':').next().unwrap_or_default());
-    let is_opencode_host = host.eq_ignore_ascii_case("opencode.ai")
-        || (host.len() > ".opencode.ai".len()
-            && host.as_bytes()[host.len() - ".opencode.ai".len()..]
-                .eq_ignore_ascii_case(b".opencode.ai"));
-    let trimmed_path = path.trim_end_matches('/');
-    is_opencode_host || trimmed_path.ends_with("/update") || trimmed_path.ends_with("/api")
-}
-
-fn effective_build_channel() -> &'static str {
-    let ch = crate::build_channel();
-    if ch == "local" {
-        option_env!("OPENCODE_RUNE_BUILD_CHANNEL")
-            .filter(|s| !s.is_empty())
-            .unwrap_or(ch)
-    } else {
-        ch
-    }
-}
-
-pub(crate) fn feed_channel_for(service_base: &str, build_channel: &str) -> String {
-    match (is_unified_service(service_base), build_channel) {
-        (_, "stable") => "stable".to_owned(),
-        (true, "beta") => "beta".to_owned(),
-        _ => "dev".to_owned(),
-    }
-}
-
-fn wire_channel_for<'a>(service_base: &str, feed_channel: &'a str) -> &'a str {
-    if is_unified_service(service_base) && feed_channel == "stable" {
-        "latest"
-    } else {
-        feed_channel
-    }
+    debug_feed().unwrap_or_else(|| release::MANIFEST.to_owned())
 }
 
 fn initial_delay() -> Duration {
@@ -257,12 +202,9 @@ fn bundle_id_for_os() -> String {
 pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
     let service = active_service_url();
     let build_ch = BuildChannel::parse(crate::build_channel());
-    let feed_ch = feed_channel_for(&service, effective_build_channel());
+    let feed_ch = "stable";
     let version = crate::build_version();
-    let user_agent = format!(
-        "opencode/{}/{version}/desktop",
-        wire_channel_for(&service, &feed_ch)
-    );
+    let user_agent = format!("Nothing-ARC/{version}");
     let loopback_debug = cfg!(debug_assertions) && is_loopback_http(&service);
 
     let mut cfg = RuneUpdaterConfig::new(crate::build_info().product_name, version)
@@ -272,7 +214,7 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
         .with_user_agent(user_agent)
         .with_manifest_timeout(manifest_timeout());
 
-    cfg.app_slug = "opencode-rune".to_owned();
+    cfg.app_slug = "nothing-arc".to_owned();
     cfg.bundle_id = bundle_id_for_os();
     cfg.initial_delay = initial_delay();
     cfg.check_interval = DEFAULT_CHECK_INTERVAL;
@@ -315,47 +257,23 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
         }
     };
 
-    let windows_publisher = {
-        #[cfg(windows)]
-        {
-            if loopback_debug {
-                WindowsPublisherPolicy::Disabled
-            } else {
-                WindowsPublisherPolicy::AnyOf(
-                    crate::windows::ACCEPTED_PUBLISHERS
-                        .iter()
-                        .map(|s| (*s).to_owned())
-                        .collect(),
-                )
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            WindowsPublisherPolicy::AnyOf(vec![crate::windows::EXPECTED_PUBLISHER.to_owned()])
-        }
+    let windows_publisher = if loopback_debug {
+        WindowsPublisherPolicy::Disabled
+    } else {
+        WindowsPublisherPolicy::AnyOf(vec![crate::windows::EXPECTED_PUBLISHER.to_owned()])
     };
-
-    // Keep Ed25519 verification disabled until Anomaly embeds a real verifying public key so
-    // enabling manifest signing server-side never bricks installed clients.
     cfg.trust = TrustPolicy {
-        ed25519_public_keys: Vec::new(),
-        signature_mode: SignatureMode::Disabled,
-        enforce_monotonic_sequence: false,
+        ed25519_public_keys: release::public_key().into_iter().collect(),
+        signature_mode: SignatureMode::Required,
+        enforce_monotonic_sequence: true,
         mac_team,
         windows_publisher,
     };
     cfg
 }
 
-pub(crate) fn build_feed(service: &str, feed_channel: &str) -> Arc<dyn Feed> {
-    let unified = is_unified_service(service);
-    let artifact = if unified { "desktop" } else { "desktop-rune" };
-    let protocol = if unified {
-        AnomalyProtocol::UnifiedApi
-    } else {
-        AnomalyProtocol::Auto
-    };
-    Arc::new(AnomalyFeed::new(service, "opencode", artifact, feed_channel).with_protocol(protocol))
+pub(crate) fn build_feed(service: &str) -> Arc<dyn Feed> {
+    Arc::new(release::ArcFeed::new(service))
 }
 
 /// Parses a raw `rune-update` apply-failure string (`"Could not install <ver>: <why>"` on
@@ -395,7 +313,10 @@ impl UpdateHooks for OpenCodeUpdateHooks {
     }
 
     fn preflight_external_url(&self, url: &str) -> Result<(), String> {
-        if !browser_policy::is_safe_os_external_url(url) || !allowed_update_url(url) {
+        if !browser_policy::is_safe_os_external_url(url)
+            || !allowed_update_url(url)
+            || !release::allowed(url)
+        {
             return Err(format!("refusing unsafe external download URL: {url}"));
         }
         Ok(())

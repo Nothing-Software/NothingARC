@@ -236,12 +236,12 @@ if ($Payload) {
             }
             if ($smokeRaw) { Remove-Item -Recurse -Force $smokeRaw -ErrorAction SilentlyContinue }
         }
-        $expectedBanner = if ($Arc) { "ARC $version" } else { "opencode-rune $version ($channel)" }
+        $expectedBanner = if ($Arc) { "ARC $version ($channel)" } else { "opencode-rune $version ($channel)" }
         if ($reported -ne $expectedBanner) { throw "opencode-desktop --version reported '$reported', expected '$expectedBanner'" }
     }
     if ($env:OPENCODE_RUNE_BUNDLE_CLI -ne '0') {
         $js = if (Get-Command bun -ErrorAction SilentlyContinue) { 'bun' } elseif (Get-Command node -ErrorAction SilentlyContinue) { 'node' } else { throw 'Need bun or node on PATH to fetch bundled opencode-cli.' }
-        & $js (Join-Path $root 'scripts/fetch-cli.mjs') --target "windows-$Arch" --dest $stage --channel $channel
+        & $js (Join-Path $root 'scripts/fetch-cli.mjs') --target "windows-$Arch" --dest $stage --channel $channel --arc ([int]$Arc.IsPresent)
         if ($LASTEXITCODE -ne 0) { throw 'fetching bundled opencode-cli failed' }
     }
     $toastIcon = if ($channel -eq 'stable') { 'apps/desktop/assets/icon-prod/art-512.png' } else { 'apps/desktop/assets/icon-dev/art-512.png' }

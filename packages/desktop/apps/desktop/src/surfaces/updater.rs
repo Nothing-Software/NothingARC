@@ -581,6 +581,15 @@ pub(crate) fn display_version(s: &App) -> String {
     }
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn apply_if_asked() {
+    init();
+    #[cfg(windows)]
+    opencode_feature_updater::apply::run_if_asked_with(crate::dirs::data, crate::launch::product);
+    #[cfg(target_os = "macos")]
+    opencode_feature_updater::apply::run_if_asked_with(crate::dirs::data);
+}
+
 pub fn build_channel() -> &'static str {
     match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
         Some(ch) if !ch.is_empty() => ch,
@@ -613,7 +622,7 @@ fn request_update_quit(on_decision: Box<dyn FnOnce(bool) + Send>) -> bool {
 pub fn init() {
     #[cfg(not(target_arch = "wasm32"))]
     opencode_feature_updater::configure(UpdaterConfig {
-        enabled: false,
+        enabled: opencode_feature_updater::configured(),
         build: BuildInfo {
             channel: build_channel(),
             version: build_version(),

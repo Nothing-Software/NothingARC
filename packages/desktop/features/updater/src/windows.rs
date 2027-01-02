@@ -1,16 +1,13 @@
 //! Windows publisher constant (checked by release verification) and thin `rune_update::windows`
 //! platform / supervisor builders.
 
-/// Who signs every program and library of a release: the signing certificate's subject name as
-/// `CertGetNameStringW` reads it (`CERT_NAME_SIMPLE_DISPLAY_TYPE`: the CN). The release
-/// workflow's `verify-windows` job reads it from here.
-pub const EXPECTED_PUBLISHER: &str = "Anomaly Innovations, Inc https://anoma.ly/";
+pub const EXPECTED_PUBLISHER: &str = match option_env!("ARC_WINDOWS_PUBLISHER") {
+    Some(name) => name,
+    None => "",
+};
 
 #[cfg(windows)]
-pub use authenticode::ACCEPTED_PUBLISHERS;
-
-#[cfg(windows)]
-pub(crate) const POLICY_KEY: &str = r"SOFTWARE\Policies\Anomaly\OpenCode";
+pub(crate) const POLICY_KEY: &str = r"SOFTWARE\Policies\Nothing Software\ARC";
 
 #[cfg(windows)]
 pub(crate) struct WindowsBuildArgs<'a> {

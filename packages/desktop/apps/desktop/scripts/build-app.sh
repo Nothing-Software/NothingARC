@@ -27,6 +27,7 @@
 #                                 from a branch with "thin-build" in its name builds release-thin)
 #   OPENCODE_RUNE_SYMBOLS        (folder for opencode-desktop.dSYM.zip; default: $RUNNER_TEMP/macos, else OUT)
 #   OPENCODE_RUNE_KEEP_SYMBOLS   (1 ships the exe with its symbol names and writes no dSYM)
+#   ARC_BUNDLE_CODEX             (1 stages ARC's CLI and the pinned Codex App Server)
 #   OPENCODE_RUNE_BUNDLE_CLI     (0 skips bundling Contents/Resources/opencode-cli + opencode-cli.version from npm;
 #                                 default 1, matching official Desktop)
 #   OPENCODE_RUNE_LAYERS         (1 ships part of the app's code as a library in Contents/Frameworks beside a
@@ -102,6 +103,14 @@ case "$OPENCODE_RUNE_BUILD_CHANNEL" in
     DEFAULT_LEGACY_MACOS_TRAMPOLINE=0
     ;;
 esac
+if [ "${ARC_BUNDLE_CODEX:-0}" = 1 ]; then
+  PRODUCT_NAME=ARC
+  DEFAULT_EXE_NAME=ARC
+  DEFAULT_BUNDLE_ID=software.nothing.arc
+  DEFAULT_URL_SCHEME=nothing-arc
+  DEFAULT_SQUIRREL_BRIDGE=0
+  DEFAULT_LEGACY_MACOS_TRAMPOLINE=0
+fi
 DEFAULT_ICON=$ICON_DIR/icon.icns
 APP_NAME=${OPENCODE_RUNE_APP_NAME:-$PRODUCT_NAME}
 EXE_NAME=${OPENCODE_RUNE_EXECUTABLE:-$DEFAULT_EXE_NAME}
@@ -123,10 +132,11 @@ case "${GITHUB_HEAD_REF:-}" in *thin-build*) PROFILE=release-thin ;; esac
 : "${OPENCODE_RUNE_BUNDLE_ASSETS:=1}"
 export OPENCODE_RUNE_BUNDLE_ASSETS
 
+SHORT_VERSION=${OPENCODE_RUNE_VERSION#f}
 case "$OPENCODE_RUNE_VERSION" in
   0.0.0-dev-[0-9]*) BUILD=${OPENCODE_RUNE_VERSION#0.0.0-dev-} ;;
   0.0.0-pr-[0-9]*) BUILD=${OPENCODE_RUNE_VERSION##*-} ;;
-  *) BUILD=$(printf '%s\n' "${OPENCODE_RUNE_VERSION%%-*}" | awk -F. '{ print ($1 * 10000) + ($2 * 100) + $3 }') ;;
+  *) BUILD=$(printf '%s\n' "${SHORT_VERSION%%-*}" | awk -F. '{ print ($1 * 10000) + ($2 * 100) + $3 }') ;;
 esac
 
 # Part of the app's code as a library beside a smaller exe (apps/desktop/layers/layers.txt says
@@ -520,7 +530,7 @@ if [ -n "$expected_arch" ] && command -v lipo >/dev/null 2>&1; then
 fi
 
 if [ "$cross" = "0" ]; then
-  EXPECTED_VER="opencode-rune $OPENCODE_RUNE_VERSION ($OPENCODE_RUNE_BUILD_CHANNEL)"
+  EXPECTED_VER="ARC $OPENCODE_RUNE_VERSION ($OPENCODE_RUNE_BUILD_CHANNEL)"
   if [ "$pgo_mode" = train ]; then
     smoke_raw=$(mktemp -d "${TMPDIR:-/tmp}/pgo-version.XXXXXX")
     ACTUAL_VER=$(LLVM_PROFILE_FILE="$smoke_raw/version-%m-%p.profraw" "$BIN" --version)
@@ -709,7 +719,10 @@ fi
 if [ "${OPENCODE_RUNE_BUNDLE_CLI:-1}" != "0" ]; then
   cli_target=$([ "$target_triple" = "x86_64-apple-darwin" ] && echo darwin-x64 || echo darwin-arm64)
   bash "$ROOT/scripts/guardrails/run-js.sh" "$ROOT/scripts/fetch-cli.mjs" \
-    --target "$cli_target" --dest "$APP/Contents/Resources" --channel "$OPENCODE_RUNE_BUILD_CHANNEL"
+    --target "$cli_target" --dest "$APP/Contents/Resources" --channel "$OPENCODE_RUNE_BUILD_CHANNEL" --arc "${ARC_BUNDLE_CODEX:-0}"
+fi
+if [ "${ARC_BUNDLE_CODEX:-0}" = 1 ]; then
+  bash "$ROOT/apps/desktop/scripts/stage-arc-quota-server.sh" "$APP/Contents/Resources" "$target_triple"
 fi
 cp -R "$ROOT/apps/desktop/assets/fonts" "$APP/Contents/Resources/"
 if [ "${OPENCODE_RUNE_BUNDLE_ASSETS:-1}" = 1 ] || [ "${OPENCODE_RUNE_BUNDLE_I18N:-0}" = 1 ]; then
@@ -760,7 +773,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>$ESC_EXE</string>
   <key>CFBundleIconFile</key><string>icon</string>$ICON_NAME_ENTRY
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$OPENCODE_RUNE_VERSION</string>
+  <key>CFBundleShortVersionString</key><string>$SHORT_VERSION</string>
+  <key>ARCVersion</key><string>$OPENCODE_RUNE_VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -790,7 +804,7 @@ if [ "$LAYERS" = 1 ] && [ "$cross" = "0" ]; then
   else
     pkg_ver=$("$APP_EXE" --version)
   fi
-  [ "$pkg_ver" = "opencode-rune $OPENCODE_RUNE_VERSION ($OPENCODE_RUNE_BUILD_CHANNEL)" ] || {
+  [ "$pkg_ver" = "ARC $OPENCODE_RUNE_VERSION ($OPENCODE_RUNE_BUILD_CHANNEL)" ] || {
     echo "the packaged $EXE_NAME does not run with its libraries in Contents/Frameworks" >&2
     exit 1
   }

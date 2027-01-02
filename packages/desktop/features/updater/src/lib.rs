@@ -12,6 +12,10 @@ pub mod apply;
 #[cfg(not(target_arch = "wasm32"))]
 mod config;
 #[cfg(not(target_arch = "wasm32"))]
+mod release;
+#[cfg(not(target_arch = "wasm32"))]
+pub use release::configured;
+#[cfg(not(target_arch = "wasm32"))]
 mod config_os;
 #[cfg(not(target_arch = "wasm32"))]
 mod host;
