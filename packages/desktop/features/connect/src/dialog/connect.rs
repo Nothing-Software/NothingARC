@@ -21,7 +21,8 @@ pub(super) fn connect_transition(d: &Dialog, p: &Provider, step: &Step, (next, e
         ConnEffect::Complete { method } => Some(method.clone()),
         _ => None,
     });
-    let sharing = complete.as_ref().is_some_and(|m| p.id == "openai" && m.kind == MethodKind::Oauth && m.id.as_deref() == Some("chatgpt-token-sharing"));
+    let reconnect = conn::sel(&next).is_some_and(|s| s.reconnect.is_some());
+    let sharing = !reconnect && complete.as_ref().is_some_and(|m| p.id == "openai" && m.kind == MethodKind::Oauth && m.id.as_deref() == Some("chatgpt-token-sharing"));
     let marked = Dialog { chatgpt_welcome: d.chatgpt_welcome || sharing, ..d.clone() };
     let d = &marked;
     let out = wrap(d.session, &p.id, effects);
@@ -33,6 +34,11 @@ pub(super) fn connect_transition(d: &Dialog, p: &Provider, step: &Step, (next, e
         return (moved, out);
     }
     let notify = [out, vec![Effect::Connected(p.id.clone())]].concat();
+    if reconnect {
+        let (choosing, _) = conn::transition(&next, conn::Event::Back);
+        let step = Step::Accounts { action: super::AccountAction::Idle, connect: choosing };
+        return (with_step(d, p, step), notify);
+    }
     let back = if matches!(step, Step::Accounts { .. }) { ReturnTo::Picker } else { step.back() };
     if let Step::Claude { phase, .. } = step {
         // Each connect saves a new account, so the ones this check replaces go.

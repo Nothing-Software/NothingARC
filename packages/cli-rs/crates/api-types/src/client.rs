@@ -245,6 +245,9 @@ pub fn session_arc_account(input: &SessionArcAccountInput) -> Call<()> {
     call.path = format!("/api/session/{}/arc-account", call.param(&input.session_id));
     call.object();
     call.field("accountID", &input.account_id);
+    if let Some(value) = &input.experimental {
+        call.field("experimental", value);
+    }
     call
 }
 
@@ -610,6 +613,26 @@ pub fn experimental_session_side_metadata(
 ) -> Call<ExperimentalSessionSideMetadataOutput> {
     let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
     call.path = format!("/api/experimental/session/{}/side/metadata", call.param(&input.session_id));
+    call
+}
+
+/// `POST /api/experimental/session/arc-account/migrate` (`migrateArcAccount`)
+pub fn experimental_session_migrate_arc_account(
+    input: &ExperimentalSessionMigrateArcAccountInput,
+) -> Call<ExperimentalSessionMigrateArcAccountOutput> {
+    let mut call = Call::new(
+        "POST",
+        "/api/experimental/session/arc-account/migrate".to_owned(),
+        Reply::Data,
+        200,
+        &[400, 401, 409],
+    );
+    call.object();
+    call.field("source", &input.source);
+    call.field("target", &input.target);
+    if let Some(value) = &input.confirm {
+        call.field("confirm", value);
+    }
     call
 }
 
@@ -1052,6 +1075,9 @@ pub fn integration_oauth_connect(input: &IntegrationOauthConnectInput) -> Call<I
     }
     if let Some(value) = &input.label {
         call.field("label", value);
+    }
+    if let Some(value) = &input.experimental {
+        call.field("experimental", value);
     }
     call
 }
@@ -2552,6 +2578,28 @@ pub fn websearch_query(input: &WebsearchQueryInput) -> Call<WebsearchQueryOutput
     call
 }
 
+/// `GET /api/experimental/usage/codex-models` (`codexModels`)
+pub fn experimental_usage_codex_models(
+    input: &ExperimentalUsageCodexModelsInput,
+) -> Call<ExperimentalUsageCodexModelsOutput> {
+    let mut call =
+        Call::new("GET", "/api/experimental/usage/codex-models".to_owned(), Reply::Json, 200, &[400, 401, 404]);
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call
+}
+
+/// `GET /api/experimental/usage/codex/:credentialID` (`codex`)
+pub fn experimental_usage_codex(input: &ExperimentalUsageCodexInput) -> Call<ExperimentalUsageCodexOutput> {
+    let mut call = Call::new("GET", String::new(), Reply::Json, 200, &[400, 401, 404, 503]);
+    call.path = format!("/api/experimental/usage/codex/{}", call.param(&input.credential_id));
+    if let Some(value) = &input.location {
+        call.query("location", value);
+    }
+    call
+}
+
 /// `GET /api/experimental/usage/limits` (`limits`)
 pub fn experimental_usage_limits(input: &ExperimentalUsageLimitsInput) -> Call<ExperimentalUsageLimitsOutput> {
     let mut call =
@@ -2711,6 +2759,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             Ok(session_arc_account(&SessionArcAccountInput {
                 session_id: field(input, "sessionID")?,
                 account_id: field(input, "accountID")?,
+                experimental: field(input, "experimental")?,
             })
             .cast())
         })()),
@@ -2940,6 +2989,14 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             })
             .cast())
         })()),
+        "experimental.session.migrateArcAccount" => Some((|| {
+            Ok(experimental_session_migrate_arc_account(&ExperimentalSessionMigrateArcAccountInput {
+                source: field(input, "source")?,
+                target: field(input, "target")?,
+                confirm: field(input, "confirm")?,
+            })
+            .cast())
+        })()),
         "experimental.session.skill" => Some((|| {
             Ok(experimental_session_skill(&ExperimentalSessionSkillInput {
                 session_id: field(input, "sessionID")?,
@@ -3149,6 +3206,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 method_id: field(input, "methodID")?,
                 answer: field(input, "answer")?,
                 label: field(input, "label")?,
+                experimental: field(input, "experimental")?,
             })
             .cast())
         })()),
@@ -3892,6 +3950,19 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 location: field(input, "location")?,
                 query: field(input, "query")?,
                 provider_id: field(input, "providerID")?,
+            })
+            .cast())
+        })()),
+        "experimental.usage.codexModels" => Some((|| {
+            Ok(experimental_usage_codex_models(&ExperimentalUsageCodexModelsInput {
+                location: field(input, "location")?,
+            })
+            .cast())
+        })()),
+        "experimental.usage.codex" => Some((|| {
+            Ok(experimental_usage_codex(&ExperimentalUsageCodexInput {
+                credential_id: field(input, "credentialID")?,
+                location: field(input, "location")?,
             })
             .cast())
         })()),

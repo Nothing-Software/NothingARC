@@ -105,6 +105,8 @@ import type {
   ExperimentalSessionSideListOutput,
   ExperimentalSessionSideMetadataInput,
   ExperimentalSessionSideMetadataOutput,
+  ExperimentalSessionMigrateArcAccountInput,
+  ExperimentalSessionMigrateArcAccountOutput,
   ExperimentalSessionSkillInput,
   ExperimentalSessionSkillOutput,
   ExperimentalSessionWaitInput,
@@ -395,6 +397,10 @@ import type {
   WebsearchProvidersOutput,
   WebsearchQueryInput,
   WebsearchQueryOutput,
+  ExperimentalUsageCodexModelsInput,
+  ExperimentalUsageCodexModelsOutput,
+  ExperimentalUsageCodexInput,
+  ExperimentalUsageCodexOutput,
   ExperimentalUsageLimitsInput,
   ExperimentalUsageLimitsOutput,
   ExperimentalFlagGetInput,
@@ -610,7 +616,7 @@ const EndpointSessionArcAccount = (raw: RawClient["server.session"]) => (input: 
   preserveEffect<SessionArcAccountOutput>()(
     raw["session.arcAccount"]({
       params: { sessionID: input["sessionID"] },
-      payload: { accountID: input["accountID"] },
+      payload: { accountID: input["accountID"], experimental: input["experimental"] },
     }).pipe(Effect.mapError(mapClientError)),
   )
 
@@ -957,6 +963,17 @@ const EndpointExperimentalSessionSideMetadata =
       ),
     )
 
+const EndpointExperimentalSessionMigrateArcAccount =
+  (raw: RawClient["server.session"]) => (input: ExperimentalSessionMigrateArcAccountInput) =>
+    preserveEffect<ExperimentalSessionMigrateArcAccountOutput>()(
+      raw["session.migrateArcAccount"]({
+        payload: { source: input["source"], target: input["target"], confirm: input["confirm"] },
+      }).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
+
 const EndpointExperimentalSessionSkill = (raw: RawClient["server.session"]) => (input: ExperimentalSessionSkillInput) =>
   preserveEffect<ExperimentalSessionSkillOutput>()(
     raw["session.skill"]({
@@ -1059,6 +1076,7 @@ const adaptGroupExperimentalSession = (raw: RawClient["server.session"]) => ({
     list: EndpointExperimentalSessionSideList(raw),
     metadata: EndpointExperimentalSessionSideMetadata(raw),
   },
+  migrateArcAccount: EndpointExperimentalSessionMigrateArcAccount(raw),
   skill: EndpointExperimentalSessionSkill(raw),
   wait: EndpointExperimentalSessionWait(raw),
   contextUsage: EndpointExperimentalSessionContextUsage(raw),
@@ -1290,7 +1308,12 @@ const EndpointIntegrationOauthConnect =
       raw["integration.oauth.connect"]({
         params: { integrationID: input["integrationID"] },
         query: { location: input["location"] },
-        payload: { methodID: input["methodID"], answer: input["answer"], label: input["label"] },
+        payload: {
+          methodID: input["methodID"],
+          answer: input["answer"],
+          label: input["label"],
+          experimental: input["experimental"],
+        },
       }).pipe(Effect.mapError(mapClientError)),
     )
 
@@ -2521,12 +2544,28 @@ const adaptGroupWebsearch = (raw: RawClient["server.websearch"]) => ({
   query: EndpointWebsearchQuery(raw),
 })
 
+const EndpointExperimentalUsageCodexModels =
+  (raw: RawClient["server.usage"]) => (input?: ExperimentalUsageCodexModelsInput) =>
+    preserveEffect<ExperimentalUsageCodexModelsOutput>()(
+      raw["usage.codexModels"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalUsageCodex = (raw: RawClient["server.usage"]) => (input: ExperimentalUsageCodexInput) =>
+  preserveEffect<ExperimentalUsageCodexOutput>()(
+    raw["usage.codex"]({
+      params: { credentialID: input["credentialID"] },
+      query: { location: input["location"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
 const EndpointExperimentalUsageLimits = (raw: RawClient["server.usage"]) => (input?: ExperimentalUsageLimitsInput) =>
   preserveEffect<ExperimentalUsageLimitsOutput>()(
     raw["usage.limits"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
   )
 
 const adaptGroupExperimentalUsage = (raw: RawClient["server.usage"]) => ({
+  codexModels: EndpointExperimentalUsageCodexModels(raw),
+  codex: EndpointExperimentalUsageCodex(raw),
   limits: EndpointExperimentalUsageLimits(raw),
 })
 

@@ -1,12 +1,15 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use opencode_kernel::AppOverlays;
+use opencode_kit::client::ArcAccount;
 use opencode_kit::servers::ServerKey;
+use opencode_pickers::presets::{BOLT, STAR};
 use opencode_ui::{focus::FocusExt, style::CONTROL_RADIUS};
-use rune::{El, Tx, col, el, icon, row, spacer, text};
+use rune::{El, Icon, Tx, col, el, icon, row, spacer, text};
+use rune_theme_opencode::icons as ic;
 
 use super::{
-    CLOSE, Content, Event, GLYPH, OVERLAY, PANEL, Panel, close, copy, is_open, live, step,
+    CLOSE, Content, Event, GLYPH, OVERLAY, PANEL, Panel, close, copy, is_open, live, quota, step,
 };
 use crate::App;
 use crate::palette::Pal;
@@ -15,7 +18,6 @@ use crate::view::UI_SMALL;
 
 const TRIGGER: &str = "arc-session-account-trigger";
 pub(in crate::shell::view) const WIDTH: f32 = 28.0;
-const SHARING_METHOD: &str = "chatgpt-token-sharing";
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
 pub(super) struct Picker {
@@ -27,7 +29,7 @@ pub(super) struct Picker {
 
 enum State {
     Loading,
-    Ready(Option<String>),
+    Ready(ArcAccount),
     Saving,
     Failed(String),
 }
@@ -45,7 +47,7 @@ pub(in crate::shell::view) fn shows_composer_button(s: &App, provider: &str) -> 
             .is_some()
 }
 
-fn local_server(s: &App, session: &str) -> Option<ServerKey> {
+pub(super) fn local_server(s: &App, session: &str) -> Option<ServerKey> {
     let key = runtime::session_server_key(s, session)?;
     runtime::live_server_for_key(s, &key)?
         .is_local()
@@ -97,7 +99,27 @@ fn open(s: &mut App, tx: &mut Tx) {
     fetch(s, server, session, request, None);
 }
 
-fn select(s: &mut App, value: Option<String>) {
+pub(super) fn reload(s: &mut App) {
+    let Panel::Open {
+        content: Content::Session(picker),
+        ..
+    } = s.kernel.slots.get_mut(&PANEL)
+    else {
+        return;
+    };
+    if picker.saving() {
+        return;
+    }
+    picker.request = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+    let (server, session, request) = (
+        picker.server.clone(),
+        picker.session.clone(),
+        picker.request,
+    );
+    fetch(s, server, session, request, None);
+}
+
+fn select(s: &mut App, value: ArcAccount) {
     let current = s.active_session_id().map(str::to_owned);
     let Panel::Open {
         content: Content::Session(picker),
@@ -108,6 +130,10 @@ fn select(s: &mut App, value: Option<String>) {
     };
     if current.as_deref() != Some(picker.session.as_str())
         || !matches!(picker.state, State::Ready(_))
+        || matches!(
+            (&picker.state, &value),
+            (State::Ready(ArcAccount::Auto(_)), ArcAccount::Auto(_))
+        )
     {
         return;
     }
@@ -123,29 +149,16 @@ fn fetch(
     server: ServerKey,
     session: String,
     request: u64,
-    change: Option<Option<String>>,
+    change: Option<ArcAccount>,
 ) {
     runtime::with_server_no_snap(s, &server, |s| {
         s.job_async(move |client| async move {
-            let response = async {
-                if let Some(ref account) = change {
-                    client
-                        .set_arc_fixed_account(&session, account.as_deref())
-                        .await
-                        .map_err(|error| error.to_string())?;
-                }
-                let value = client
-                    .arc_fixed_account(&session)
-                    .await
-                    .map_err(|error| error.to_string())?;
-                if let Some(expected) = change
-                    && value != expected
-                {
-                    return Err("The server did not save the selected account.".to_owned());
-                }
-                Ok(value)
+            let changed = change.is_some();
+            let response = match change {
+                Some(account) => client.set_arc_account(&session, &account).await,
+                None => client.arc_account(&session).await,
             }
-            .await;
+            .map_err(|error| error.to_string());
             Box::new(move |s: &mut App, _: &mut Tx| {
                 let Panel::Open {
                     content: Content::Session(picker),
@@ -159,6 +172,9 @@ fn fetch(
                         Ok(value) => State::Ready(value),
                         Err(error) => State::Failed(error),
                     };
+                    if changed && matches!(picker.state, State::Ready(_)) {
+                        super::quota::chat::refresh(s);
+                    }
                 }
             }) as crate::jobs::Apply
         })
@@ -192,41 +208,90 @@ pub(super) fn view(s: &App, p: &Pal, picker: &Picker) -> El {
             .color(p.muted);
         }
         State::Failed(error) => return text(error.clone()).font(UI_SMALL).color(p.warning),
-        State::Ready(selected) => selected.as_deref(),
+        State::Ready(selected) => selected,
     };
+    let integration = live::integration(s);
+    let primary = integration.and_then(|entry| entry.connections.first());
     let mut rows = col()
         .key("arc-fixed-accounts")
         .w_full()
-        .gap(6.0)
+        .gap(3.0)
         .child(choice(
             p,
             "arc-fixed-primary".to_owned(),
-            copy("Follow the primary account", "Использовать основной").to_owned(),
-            selected.is_none(),
-            |s| select(s, None),
+            &STAR,
+            copy("Primary", "Основной"),
+            primary.map_or("", |item| item.label.as_str()),
+            matches!(selected, ArcAccount::Primary),
+            |s| select(s, ArcAccount::Primary),
         ));
-    if let Some(integration) = live::integration(s) {
-        for account in integration.connections.iter().filter(|item| {
-            live::is_account(item) && item.method_id.as_deref() == Some(SHARING_METHOD)
-        }) {
+    if let Some(integration) = integration {
+        if matches!(selected, ArcAccount::Auto(_))
+            || integration
+                .connections
+                .iter()
+                .any(|item| live::is_account(item) && live::is_codex(item))
+        {
+            rows = rows
+                .child(choice(
+                    p,
+                    "arc-account-auto".to_owned(),
+                    &BOLT,
+                    copy("Auto", "Авто"),
+                    copy("Model and quota", "По модели и квоте"),
+                    matches!(selected, ArcAccount::Auto(_)),
+                    |s| select(s, ArcAccount::Auto(None)),
+                ))
+                .child(
+                    text(copy(
+                        "Auto may share this chat with any connected Codex account.",
+                        "В режиме «Авто» контекст доступен любому из подключённых аккаунтов Codex.",
+                    ))
+                    .font(UI_SMALL)
+                    .color(p.muted)
+                    .wrap()
+                    .w_full()
+                    .px(8.0)
+                    .py(4.0),
+                );
+        }
+        let accounts = integration.connections.iter().filter(|item| {
+            live::is_account(item) && (live::is_sharing(item) || live::is_codex(item))
+        });
+        if accounts.clone().next().is_some() {
+            rows = rows.child(
+                text(copy("Pin an account", "Закрепить аккаунт"))
+                    .font(UI_SMALL)
+                    .color(p.muted)
+                    .px(8.0)
+                    .mt(6.0),
+            );
+        }
+        for account in accounts {
             let id = account.id.clone();
             rows = rows.child(
                 choice(
                     p,
                     format!("arc-fixed-{id}"),
-                    account.label.clone(),
-                    selected == Some(id.as_str()),
-                    move |s| select(s, Some(id.clone())),
+                    &GLYPH,
+                    &account.label,
+                    if live::is_codex(account) {
+                        quota::chat::plan(s, &id)
+                    } else {
+                        "ChatGPT"
+                    },
+                    matches!(selected, ArcAccount::Fixed(current) if current == &id),
+                    move |s| select(s, ArcAccount::Fixed(id.clone())),
                 )
                 .disabled(account.status.is_some()),
             );
         }
-        if selected.is_some_and(|id| {
-            !integration
+        if let ArcAccount::Fixed(id) = selected
+            && !integration
                 .connections
                 .iter()
-                .any(|account| account.id == id)
-        }) {
+                .any(|account| &account.id == id)
+        {
             rows = rows.child(
                 text(copy(
                     "The fixed account is missing. Choose another account.",
@@ -247,7 +312,9 @@ pub(super) fn view(s: &App, p: &Pal, picker: &Picker) -> El {
 fn choice(
     p: &Pal,
     key: String,
-    label: String,
+    mark: &'static Icon,
+    label: &str,
+    detail: &str,
     selected: bool,
     action: impl Fn(&mut App) + 'static,
 ) -> El {
@@ -255,29 +322,41 @@ fn choice(
     row()
         .key(key)
         .role("button")
-        .label(label.clone())
+        .label(if selected {
+            format!("{label} {detail} · {}", copy("Selected", "Выбран"))
+        } else {
+            format!("{label} {detail}")
+        })
         .w_full()
         .gap(8.0)
         .padding(8.0)
         .center_y()
         .radius(CONTROL_RADIUS)
-        .border(
-            1.0,
-            if selected {
-                accent.alpha(0.6)
-            } else {
-                p.border
-            },
-        )
-        .fill(p.layer2)
+        .fill(if selected {
+            accent.alpha(0.10)
+        } else {
+            rune::Color::TRANSPARENT
+        })
         .hover(p.hover)
         .focus_inset(p)
-        .child(text(label).font(UI_SMALL).color(p.text))
-        .child(spacer())
-        .children(selected.then(|| {
-            text(copy("Selected", "Выбран"))
+        .child(icon(mark, 16.0).color(if selected { accent } else { p.icon_muted }))
+        .child(
+            text(label.to_owned())
                 .font(UI_SMALL)
-                .color(accent)
-        }))
+                .color(p.text)
+                .shrink()
+                .min_w(0.0)
+                .truncate(),
+        )
+        .child(spacer())
+        .child(
+            text(detail.to_owned())
+                .font(UI_SMALL)
+                .color(p.muted)
+                .shrink()
+                .min_w(0.0)
+                .truncate(),
+        )
+        .children(selected.then(|| icon(&ic::CHECK, 16.0).color(accent)))
         .on_press(action)
 }

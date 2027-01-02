@@ -102,6 +102,7 @@ mod dialog_ops {
         fn model_actions(&self) -> Vec<ModelAction>;
         fn model_action(&self, p: &Pal, action: ModelAction) -> El;
         fn wire_search_field(&self, field: El) -> El;
+        fn access_notice(&self, p: &Pal) -> Option<El>;
         fn wire_dialog(&self, dialog: El) -> El;
         fn list(&self, p: &Pal) -> El;
         fn wire_model_row(&self, row: El, key: &str) -> El;
@@ -115,6 +116,7 @@ mod dialog_ops {
         fn picker_active(&self) -> Option<String> { <S as PickerHost>::picker_active(self) }
         fn model_actions(&self) -> Vec<ModelAction> { self.picker_model_actions() }
         fn model_action(&self, p: &Pal, action: ModelAction) -> El { super::model_action::<S>(p, action) }
+        fn access_notice(&self, p: &Pal) -> Option<El> { super::access_notice(self, p) }
         fn wire_search_field(&self, field: El) -> El {
             field
                 .on_edit(|s: &mut S| &mut s.pickers_mut().search)
@@ -221,8 +223,20 @@ fn dialog_inner(s: &dyn dialog_ops::DialogOps, p: &Pal, has_flyout: bool) -> El 
             .min_h(0.0)
             .clip_rounded(LIST.radius())
             .child(pop::search_row(p, "picker-search-row", search_slot, trailing))
+            .children(s.access_notice(p))
             .child(s.list(p)),
     )
+}
+
+pub(crate) fn access_notice<S: PickerHost>(s: &S, p: &Pal) -> Option<El> {
+    let access = s.pickers().access.as_ref()?;
+    let message = access.notice?;
+    let notice = row().w_full().px(10.0).py(5.0)
+        .child(text(message).font(UI).color(p.muted).wrap().shrink().min_w(0.0));
+    Some(if access.request == 0 {
+        notice.key("model-access-retry").role("button").label_static(message).hover(p.hover)
+            .on_press(|s: &mut S, tx: &mut Tx| s.picker_model_opening(tx))
+    } else { notice })
 }
 
 fn dialog<S: PickerHost>(s: &S, p: &Pal, has_flyout: bool) -> El {

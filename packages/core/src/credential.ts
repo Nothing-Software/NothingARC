@@ -86,6 +86,8 @@ export interface Interface {
     readonly value: Value
     readonly label?: string
     readonly activate?: boolean
+    /** Match a verified registration under the write transaction, retaining its ID, selection and label. */
+    readonly reuse?: (saved: readonly Info[]) => Info | undefined
   }) => Effect.Effect<Info>
   /** Selects a stored credential for its integration. */
   readonly activate: (id: ID) => Effect.Effect<void>
@@ -224,9 +226,25 @@ const layer = Layer.effect(
           label: input.label ?? "default",
           value: input.value,
         })
-        const activated = yield* db
+        const result = yield* db
           .transaction((tx) =>
             Effect.gen(function* () {
+              if (input.reuse) {
+                const saved = yield* tx
+                  .select()
+                  .from(CredentialTable)
+                  .where(eq(CredentialTable.integration_id, credential.integrationID))
+                  .all()
+                const existing = input.reuse(storedRows(saved))
+                if (existing) {
+                  yield* tx
+                    .update(CredentialTable)
+                    .set({ value: credential.value })
+                    .where(eq(CredentialTable.id, existing.id))
+                    .run()
+                  return { saved: new Info({ ...existing, value: credential.value }), activated: false }
+                }
+              }
               const current = yield* currentActive(tx, credential.integrationID)
               const activate = input.activate !== false || !current
               if (activate) yield* deactivateAll(tx, credential.integrationID)
@@ -243,7 +261,7 @@ const layer = Layer.effect(
                   active: activate,
                 })
                 .run()
-              return activate
+              return { saved: credential, activated: activate }
             }),
           )
           .pipe(
@@ -252,24 +270,24 @@ const layer = Layer.effect(
               integrationID: credential.integrationID,
             }),
           )
-        yield* Effect.logInfo("credential created", {
-          credentialID: credential.id,
+        yield* Effect.logInfo("credential saved", {
+          credentialID: result.saved.id,
           integrationID: credential.integrationID,
           type: credential.value.type,
-          active: activated,
+          activated: result.activated,
         })
         yield* bus.publish(
           Event.Updated,
-          { integrationID: credential.integrationID, credentialID: credential.id },
+          { integrationID: credential.integrationID, credentialID: result.saved.id },
           { global: true },
         )
-        if (activated)
+        if (result.activated)
           yield* bus.publish(
             Event.Switched,
             { integrationID: credential.integrationID, credentialID: credential.id },
             { global: true },
           )
-        return credential
+        return result.saved
       }),
       activate: Effect.fn("Credential.activate")(function* (id) {
         const integrationID = yield* db

@@ -111,9 +111,16 @@ fn rename_key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// A connection that needs a fresh sign-in has its own link or signs in again.
+fn reconnect_method(a: &Connection) -> Option<&str> {
+    a.method_id.as_deref().filter(|id| matches!(*id, "chatgpt-token-sharing" | "chatgpt-browser" | "chatgpt-headless"))
+}
+
 fn choose_account(host: &mut dyn ConnectHost, a: &Connection, tx: &mut Tx) {
     tx.instant();
     match &a.status {
+        Some(_) if provider_id(host) == "openai" && reconnect_method(a).is_some() => {
+            emit(host, Event::AccountReconnect { id: a.id.clone(), method: a.method_id.clone().unwrap_or_default() }, tx);
+        }
         Some(st) if st.url.is_some() => open_url(host, st.url.as_deref().unwrap_or_default(), tx),
         Some(_) => emit(host, Event::AccountAdd, tx),
         None => emit(host, Event::ActivateRequested(a.id.clone()), tx),
@@ -319,6 +326,7 @@ struct AccountHooks<'a> {
     confirm_remove: &'a dyn Fn(String) -> El,
     rename_field: &'a dyn Fn(&TextEdit, bool, String) -> El,
     choose: &'a dyn Fn(El, Connection) -> El,
+    reconnect: &'a dyn Fn(String, String) -> El,
     options: &'a dyn Fn(El, String) -> El,
     scrim: &'a dyn Fn(El) -> El,
     add: &'a dyn Fn(El) -> El,
@@ -508,6 +516,8 @@ fn view_inner(
             .center_y()
             .hover(p.hover)
             .child(line)
+            .children(reconnect_method(&a).filter(|_| id == "openai" && *action == AccountAction::Idle && s.can_write())
+                .map(|method| (hooks.reconnect)(a.id.clone(), method.to_owned())))
             .child(options);
         rows = rows.child(account_row);
     }
@@ -658,6 +668,7 @@ mod account_ops {
         fn remove_btn(&self, btn: Button, id: String) -> Button;
         fn rename_input(&self, input: TextInput, credential: String) -> TextInput;
         fn choose(&self, line: El, pick: Connection) -> El;
+        fn reconnect(&self, btn: Button, id: String, method: String) -> Button;
         fn options(&self, btn: El, id: String) -> El;
         fn scrim(&self, el: El) -> El;
         fn add(&self, btn: El) -> El;
@@ -668,6 +679,9 @@ mod account_ops {
     const _: Option<&dyn AccountOps> = None;
 
     impl<H: ConnectHost + 'static> AccountOps for Wire<H> {
+        fn reconnect(&self, btn: Button, id: String, method: String) -> Button {
+            btn.on_press(move |s: &mut H, tx: &mut Tx| super::emit(s, crate::dialog::Event::AccountReconnect { id: id.clone(), method: method.clone() }, tx))
+        }
         fn cancel_btn(&self, btn: Button) -> Button {
             btn.on_press(|s: &mut H, tx: &mut Tx| cancel_remove(s, tx))
         }
@@ -745,6 +759,11 @@ fn view_dispatch(
         ops.rename_input(input, credential).build(&kit(p))
     };
     let choose = |line, pick| ops.choose(line, pick);
+    let reconnect = |id, method| {
+        let btn = ui::button(opencode_i18n::t!("session.error.signedOut.signIn"), ButtonVariant::GhostMuted)
+            .size(rune_kit::ButtonSize::Small);
+        ops.reconnect(btn, id, method).build(&kit(p))
+    };
     let options = |btn, id| ops.options(btn, id);
     let scrim = |el| ops.scrim(el);
     let add = |btn| ops.add(btn);
@@ -757,6 +776,7 @@ fn view_dispatch(
             confirm_remove: &confirm_remove_btn,
             rename_field: &rename_field,
             choose: &choose,
+            reconnect: &reconnect,
             options: &options,
             scrim: &scrim,
             add: &add,

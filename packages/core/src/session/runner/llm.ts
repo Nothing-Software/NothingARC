@@ -247,9 +247,10 @@ const layer = Layer.effect(
                   // A control admitted during context preparation owns this boundary.
                   if (promoted === undefined) return undefined
                   // Resolves the primary model first, so an unavailable model fails before any title request.
-                  const arcAccount =
-                    at._tag === "Continue" ? arcTurnAccount : (fixedAccount(selected.session.metadata) ?? null)
-                  const loaded = yield* loadContext(selected).pipe(Effect.provideService(TurnAccount, arcAccount))
+                  const selection = at._tag === "Continue" ? arcTurnAccount : fixedAccount(selected.session.metadata)
+                  const loaded = yield* loadContext(selected).pipe(Effect.provideService(TurnAccount, selection))
+                  // Following the primary is sampled once per answer, including retries, tools and title work.
+                  const arcAccount = selection ?? loaded.model.arcAccount ?? null
                   if (promoted > 0 && !selected.session.parentID && SessionTitle.isUntitled(selected.session))
                     yield* FiberMap.run(
                       titles,

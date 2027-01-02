@@ -207,7 +207,11 @@ export type SessionUpdateInput = {
 export type SessionUpdateOutput = void
 export type SessionUpdateOperation<E = never> = (input: SessionUpdateInput) => Effect.Effect<SessionUpdateOutput, E>
 
-export type SessionArcAccountInput = { readonly sessionID: Session.ID; readonly accountID: Credential.ID | null }
+export type SessionArcAccountInput = {
+  readonly sessionID: Session.ID
+  readonly accountID: Credential.ID | null
+  readonly experimental?: { readonly auto?: boolean | undefined } | undefined
+}
 export type SessionArcAccountOutput = void
 export type SessionArcAccountOperation<E = never> = (
   input: SessionArcAccountInput,
@@ -611,6 +615,21 @@ export type ExperimentalSessionSideMetadataOutput = {
 export type ExperimentalSessionSideMetadataOperation<E = never> = (
   input: ExperimentalSessionSideMetadataInput,
 ) => Effect.Effect<ExperimentalSessionSideMetadataOutput, E>
+
+export type ExperimentalSessionMigrateArcAccountInput = {
+  readonly source: Credential.ID
+  readonly target: Credential.ID
+  readonly confirm?: string | undefined
+}
+export type ExperimentalSessionMigrateArcAccountOutput = {
+  readonly count: number
+  readonly revision: string
+  readonly sourceLabel: string
+  readonly targetLabel: string
+}
+export type ExperimentalSessionMigrateArcAccountOperation<E = never> = (
+  input: ExperimentalSessionMigrateArcAccountInput,
+) => Effect.Effect<ExperimentalSessionMigrateArcAccountOutput, E>
 
 export type ExperimentalSessionSkillInput = {
   readonly sessionID: Session.ID
@@ -1547,6 +1566,7 @@ export interface ExperimentalSessionApi<E = never> {
     readonly list: ExperimentalSessionSideListOperation<E>
     readonly metadata: ExperimentalSessionSideMetadataOperation<E>
   }
+  readonly migrateArcAccount: ExperimentalSessionMigrateArcAccountOperation<E>
   readonly skill: ExperimentalSessionSkillOperation<E>
   readonly wait: ExperimentalSessionWaitOperation<E>
   readonly contextUsage: ExperimentalSessionContextUsageOperation<E>
@@ -1793,6 +1813,7 @@ export type IntegrationOauthConnectInput = {
   readonly methodID: Integration.MethodID
   readonly answer?: Form.Answer | undefined
   readonly label?: string | undefined
+  readonly experimental?: { readonly reconnectID?: Credential.ID | undefined } | undefined
 }
 export type IntegrationOauthConnectOutput = {
   readonly location: Location.PublicRef
@@ -2265,6 +2286,7 @@ export type EventSubscribeInput = {
         | "models-dev.refreshed"
         | "credential.updated"
         | "credential.switched"
+        | "experimental.arc.account.updated"
         | "integration.updated"
         | "provider.updated"
         | "model.updated"
@@ -3323,6 +3345,29 @@ export interface WebsearchApi<E = never> {
   readonly query: WebsearchQueryOperation<E>
 }
 
+export type ExperimentalUsageCodexModelsInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalUsageCodexModelsOutput = {
+  readonly location: Location.PublicRef
+  readonly data: ReadonlyArray<UsageLimits.CodexModels>
+}
+export type ExperimentalUsageCodexModelsOperation<E = never> = (
+  input?: ExperimentalUsageCodexModelsInput,
+) => Effect.Effect<ExperimentalUsageCodexModelsOutput, E>
+
+export type ExperimentalUsageCodexInput = {
+  readonly credentialID: Credential.ID
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalUsageCodexOutput = {
+  readonly location: Location.PublicRef
+  readonly data: UsageLimits.Codex | null
+}
+export type ExperimentalUsageCodexOperation<E = never> = (
+  input: ExperimentalUsageCodexInput,
+) => Effect.Effect<ExperimentalUsageCodexOutput, E>
+
 export type ExperimentalUsageLimitsInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
 }
@@ -3335,6 +3380,8 @@ export type ExperimentalUsageLimitsOperation<E = never> = (
 ) => Effect.Effect<ExperimentalUsageLimitsOutput, E>
 
 export interface ExperimentalUsageApi<E = never> {
+  readonly codexModels: ExperimentalUsageCodexModelsOperation<E>
+  readonly codex: ExperimentalUsageCodexOperation<E>
   readonly limits: ExperimentalUsageLimitsOperation<E>
 }
 

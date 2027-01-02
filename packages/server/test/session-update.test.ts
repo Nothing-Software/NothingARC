@@ -14,7 +14,7 @@ const makeRequest = Effect.fn(function* () {
     fs: { filewatcher: false },
     models: { fetch: false },
   })
-  return (path: string, method: string, body?: unknown) =>
+  return (path: string, method: string, body?: unknown, status = method === "PATCH" || method === "PUT" ? 204 : 200) =>
     Effect.promise(async () => {
       const response = await handler(
         new Request(`http://opencode.local${path}`, {
@@ -23,7 +23,7 @@ const makeRequest = Effect.fn(function* () {
           body: body === undefined ? undefined : JSON.stringify(body),
         }),
       )
-      expect(response.status).toBe(method === "PATCH" || method === "PUT" ? 204 : 200)
+      expect(response.status).toBe(status)
       return response.status === 204 ? undefined : response.json()
     })
 })
@@ -90,6 +90,79 @@ it.live("keeps ARC account choices separate across chats and ordinary metadata u
     yield* request(`${path(0)}/arc-account`, "PUT", { accountID: null })
     expect(yield* get(0)).toEqual({ source: "patch" })
     expect(yield* get(1)).toEqual({ source: "create", "arc.fixedChatGPTAccount": accountAt(9) })
+    const auto = { experimental: { auto: true } }
+    yield* request(`${path(0)}/arc-account`, "PUT", { accountID: null, ...auto })
+    expect(yield* get(0)).toEqual({ source: "patch", "arc.autoCodexAccount": true })
+    yield* request(`${path(0)}/arc-account`, "PUT", { accountID: accountAt(0), ...auto }, 400)
+    yield* request(path(0), "PATCH", { metadata: { "arc.autoCodexAccount": "forged", tag: 1 } })
+    expect(yield* get(0)).toEqual({ tag: 1, "arc.autoCodexAccount": true })
+    yield* request(`${path(0)}/arc-account`, "PUT", { accountID: accountAt(0) })
+    expect(yield* get(0)).toEqual({ tag: 1, "arc.fixedChatGPTAccount": accountAt(0) })
+    yield* request(`${path(0)}/arc-account`, "PUT", { accountID: null, ...auto })
+    yield* request(`${path(0)}/arc-account`, "PUT", { accountID: null })
+    expect(yield* get(0)).toEqual({ tag: 1 })
+  }).pipe(Effect.scoped),
+)
+
+it.live("moves only the confirmed ChatGPT bindings to Codex, including archived chats", () =>
+  Effect.gen(function* () {
+    const request = yield* makeRequest()
+    const create = (label: string, methodID: string) =>
+      request("/api/credential", "POST", {
+        integrationID: "openai",
+        label,
+        activate: false,
+        value: {
+          type: "oauth",
+          methodID,
+          access: "fixture",
+          refresh: "fixture",
+          expires: 0,
+          metadata: { accountID: label, sub: "fixture" },
+        },
+      }).pipe(Effect.map(Schema.decodeUnknownSync(Schema.Struct({ data: Schema.Struct({ id: Schema.String }) }))))
+    yield* request("/api/credential", "POST", { integrationID: "openai", value: { type: "key", key: "fixture" } })
+    const source = (yield* create("Old", "chatgpt-token-sharing")).data.id
+    const target = (yield* create("Work", "chatgpt-browser")).data.id
+    const other = (yield* create("Personal", "chatgpt-headless")).data.id
+    const chat = (title: string) =>
+      request("/api/session", "POST", { title, metadata: { title } }).pipe(
+        Effect.map((body) => "/api/session/" + Schema.decodeUnknownSync(SessionResponse)(body).data.id),
+      )
+    const first = yield* chat("First")
+    const archived = yield* chat("Archive")
+    const separate = yield* chat("Other")
+    const pin = (path: string, accountID: string) => request(path + "/arc-account", "PUT", { accountID })
+    const read = (path: string) =>
+      request(path, "GET").pipe(Effect.map((body) => Schema.decodeUnknownSync(SessionResponse)(body).data))
+    yield* pin(first, source)
+    yield* pin(archived, source)
+    yield* request(archived, "PATCH", { archived: true })
+    yield* pin(separate, other)
+    const route = "/api/experimental/session/arc-account/migrate"
+    const pair = { source, target }
+    const preview = Schema.decodeUnknownSync(
+      Schema.Struct({ data: Schema.Struct({ count: Schema.Number, revision: Schema.String }) }),
+    )
+    const before = preview(yield* request(route, "POST", pair)).data
+    expect(before.count).toBe(2)
+    expect((yield* read(first)).metadata?.["arc.fixedChatGPTAccount"]).toBe(source)
+    yield* request(route, "POST", { source: target, target: source }, 400)
+    yield* request(route, "POST", { source, target: other, confirm: before.revision }, 409)
+    yield* pin(first, other)
+    yield* pin(separate, source)
+    yield* request(route, "POST", { ...pair, confirm: before.revision }, 409)
+    expect((yield* read(archived)).metadata?.["arc.fixedChatGPTAccount"]).toBe(source)
+    const current = preview(yield* request(route, "POST", pair)).data
+    const saved = yield* read(archived)
+    yield* request(route, "POST", { ...pair, confirm: current.revision })
+    expect((yield* read(first)).metadata?.["arc.fixedChatGPTAccount"]).toBe(other)
+    expect((yield* read(separate)).metadata).toEqual({ title: "Other", "arc.fixedChatGPTAccount": target })
+    const after = yield* read(archived)
+    expect(after.metadata).toEqual({ title: "Archive", "arc.fixedChatGPTAccount": target })
+    expect(after.time).toEqual(saved.time)
+    expect(preview(yield* request(route, "POST", pair)).data.count).toBe(0)
+    yield* pin(separate, source)
   }).pipe(Effect.scoped),
 )
 

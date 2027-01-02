@@ -2,18 +2,24 @@ export * as SessionRunnerModel from "./model.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import type { Model as AIModel } from "@opencode/ai/effect"
-import { Model } from "@opencode/schema/model"
 import { Context, Effect, Layer, Schema } from "effect"
 import type { SessionRequestKind } from "@opencode/plugin/effect/session"
 import { Agent } from "../../agent.js"
+import { Bus } from "../../bus.js"
+import { Config } from "../../config.js"
+import { Credential } from "../../credential.js"
+import { Database } from "../../database/database.js"
 import { Identity } from "../../identity.js"
 import { Integration } from "../../integration.js"
+import { Model } from "../../model.js"
 import { ModelResolver } from "../../model-resolver.js"
 import { PluginHooks } from "../../plugin/hooks.js"
 import { Provider } from "../../provider.js"
+import { SharedCache } from "../../shared-cache.js"
 import { SessionSchema } from "../schema.js"
 import { SessionStore } from "../store.js"
-import { fixedAccount, TurnAccount } from "../arc-account.js"
+import { ArcSessionAccount } from "../arc-account.js"
+import { chooseAccount } from "../auto-account.js"
 
 export class ModelNotSelectedError extends Schema.TaggedError<ModelNotSelectedError>()(
   "SessionRunnerModel.ModelNotSelectedError",
@@ -92,11 +98,15 @@ const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const resolver = yield* ModelResolver.Service
+    const models = yield* Model.Service
     const agents = yield* Agent.Service
     const hooks = yield* PluginHooks.Service
     const store = yield* SessionStore.Service
     const providers = yield* Provider.Service
     const identities = yield* Identity.Service
+    const accounts = yield* Effect.context<
+      Config.Service | Credential.Service | Integration.Service | Database.Service | Bus.Service | SharedCache.Service
+    >()
     // Location plugins populate and filter the catalog asynchronously during layer startup.
     const select = Effect.fn("SessionRunnerModel.select")(function* (
       session: SessionSchema.Info,
@@ -131,13 +141,10 @@ const layer = Layer.effect(
       select,
       resolve: Effect.fn("SessionRunnerModel.resolve")(function* (session, available, request) {
         const selected = yield* select(session, available)
-        const turnAccount = yield* TurnAccount
-        const fixed =
-          selected.info.providerID === "openai"
-            ? turnAccount === undefined
-              ? fixedAccount(session.metadata)
-              : (turnAccount ?? undefined)
-            : undefined
+        const turnAccount = yield* ArcSessionAccount.TurnAccount
+        const openai = selected.info.providerID === "openai"
+        const account = turnAccount === undefined ? ArcSessionAccount.fixedAccount(session.metadata) : turnAccount
+        const auto = openai && account === undefined ? ArcSessionAccount.automatic(session.metadata) : undefined
         const ref = Model.Ref.make({
           providerID: selected.info.providerID,
           id: selected.info.id,
@@ -149,12 +156,23 @@ const layer = Layer.effect(
           kind: request.kind,
           model: ref,
         })).model
-        if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
-          return yield* resolver.resolveModel(selected.info, selected.variant, fixed)
         // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
-        const resolved = model.providerID === ref.providerID ? yield* resolver.resolve(model, fixed) : undefined
-        if (resolved) return resolved
-        return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
+        if (model.providerID !== ref.providerID)
+          return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
+        const info =
+          model.id === ref.id && model.variant === ref.variant
+            ? selected.info
+            : yield* models.get(model.providerID, model.id)
+        if (!info) return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
+        const fixed = auto
+          ? yield* chooseAccount(auto, info).pipe(Effect.provide(accounts))
+          : openai
+            ? (account ?? undefined)
+            : undefined
+        const resolved = yield* resolver.resolveModel(info, model.variant, fixed)
+        if (auto && resolved.arcAccount)
+          yield* ArcSessionAccount.remember(session.id, auto, resolved.arcAccount).pipe(Effect.provide(accounts))
+        return resolved
       }),
     })
   }),
@@ -163,5 +181,19 @@ const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [ModelResolver.node, Agent.node, PluginHooks.node, SessionStore.node, Provider.node, Identity.node],
+  deps: [
+    ModelResolver.node,
+    Model.node,
+    SharedCache.node,
+    Agent.node,
+    PluginHooks.node,
+    SessionStore.node,
+    Provider.node,
+    Identity.node,
+    Config.node,
+    Credential.node,
+    Integration.node,
+    Database.node,
+    Bus.node,
+  ],
 })

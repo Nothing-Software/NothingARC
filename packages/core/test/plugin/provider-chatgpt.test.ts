@@ -23,6 +23,7 @@ import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { ChatGPTPlugin, refresh, revoke, verifyIDToken } from "@opencode/core/plugin/provider/chatgpt"
 import { OpenAIPlugin } from "@opencode/core/plugin/provider/openai"
 import { Provider } from "@opencode/core/provider"
+import { TurnAccount } from "@opencode/core/session/arc-account"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { drain } from "../lib/clock"
@@ -108,6 +109,24 @@ const request = Effect.fn(function* (
 })
 
 describe("ChatGPTPlugin", () => {
+  it.effect("sets session headers for the selected account even without a primary subscription", () =>
+    Effect.gen(function* () {
+      yield* addPlugin()
+      yield* addLegacyPlugin()
+      const selected = (url: string, account: string) =>
+        request(Provider.ID.openai, url).pipe(Effect.provideService(TurnAccount, Credential.ID.make(account)))
+      const codex = yield* selected("https://chatgpt.com/backend-api/codex", "codex")
+      const sharing = yield* selected("https://api.openai.com/v1", "sharing")
+      expect(codex.headers).toEqual({ originator: "opencode", "session-id": "ses_test" })
+      expect(sharing.headers).toEqual({
+        "session-id": "ses_test",
+        "thread-id": "ses_test",
+        "x-client-request-id": "ses_test",
+      })
+      expect(sharing.baseURL).toBe("https://api.openai.com/v1")
+    }),
+  )
+
   it.live("revokes the refresh token with the issued client ID", () =>
     Effect.gen(function* () {
       const forms = new Array<Record<string, string>>()

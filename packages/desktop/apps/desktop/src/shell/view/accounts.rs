@@ -14,11 +14,33 @@ use crate::palette::Pal;
 use crate::view::{UI, UI_MED, UI_SMALL};
 
 mod live;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod models;
+#[cfg(not(target_arch = "wasm32"))]
+mod manage;
 mod quota;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use quota::chat::{discover, started};
 #[cfg(not(target_arch = "wasm32"))]
 mod session;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use session::{WIDTH as COMPOSER_ACCOUNT_WIDTH, composer_button, shows_composer_button};
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn binding_updated(s: &mut App, session_id: Option<&str>) {
+    if session_id.is_some() && s.active_session_id() != session_id {
+        return;
+    }
+    let Some(server) = s.live_server_ref().filter(|server| server.is_local()) else {
+        return;
+    };
+    server.invalidate_inflight_gets();
+    if s.composer_ext.pickers.open() == Some(opencode_pickers::Kind::Model) {
+        models::refresh(s);
+    }
+    session::reload(s);
+    quota::chat::refresh(s);
+}
 
 const OVERLAY: &str = "arc.accounts";
 const TRIGGER: &str = "arc-accounts-trigger";
@@ -88,6 +110,21 @@ impl Feature<App> for AccountsFeature {
         builder.register_slot(&PANEL);
         #[cfg(not(target_arch = "wasm32"))]
         builder.register_slot(&quota::LOGIN);
+        #[cfg(not(target_arch = "wasm32"))]
+        builder.register_slot(&quota::chat::LIMITS);
+        #[cfg(not(target_arch = "wasm32"))]
+        builder.register_slot(&manage::MANAGE);
+        #[cfg(not(target_arch = "wasm32"))]
+        builder
+            .schedule(
+                crate::tick::stage::INGEST_STREAM,
+                "arc.accounts.navigation",
+                |app, _, _| {
+                    quota::chat::navigation(app);
+                    false
+                },
+            )
+            .after("session_viewed.poll");
         builder.register_overlay(
             OverlayRegistration::new(OVERLAY)
                 .with_is_open(is_open)
@@ -108,7 +145,8 @@ fn is_open(s: &App) -> bool {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn refresh_after_reply(s: &mut App) {
+pub(crate) fn refresh_after_reply(s: &mut App, session: &str) {
+    quota::chat::finished(s, session);
     let Panel::Open {
         content: Content::Live(quota::State::Ready { snapshot, .. }),
         ..
@@ -145,6 +183,8 @@ fn toggle(s: &mut App, anchor: &'static str, tx: &mut Tx) {
     tx.focus(CLOSE, tx.focus_visible());
     #[cfg(not(target_arch = "wasm32"))]
     quota::refresh(s);
+    #[cfg(not(target_arch = "wasm32"))]
+    quota::chat::refresh(s);
 }
 
 fn close(s: &mut App, tx: &mut Tx) {
@@ -152,10 +192,16 @@ fn close(s: &mut App, tx: &mut Tx) {
         return;
     };
     #[cfg(not(target_arch = "wasm32"))]
-    if matches!(content, Content::Session(picker) if picker.saving()) {
+    if matches!(content, Content::Session(picker) if picker.saving()) || manage::saving(s) {
         return;
     }
     let anchor = *anchor;
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(content, Content::Live(_)) {
+        quota::chat::close(s);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    manage::reset(s);
     step(s.kernel.slots.get_mut(&PANEL), Event::Close);
     s.on_overlay_closed(OVERLAY);
     tx.return_focus(anchor, tx.focus_visible());
@@ -237,8 +283,21 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
     };
     let p = crate::palette::pal(s.dark(cx));
     let window_width = rune::memo::layout_with("window", |r| r[2]).unwrap_or(f32::INFINITY);
-    let width = DialogSize::Large.width(window_width).max(196.0);
-    let heading = copy("Accounts and usage", "Аккаунты и использование");
+    #[cfg(not(target_arch = "wasm32"))]
+    let in_composer = matches!(content, Content::Session(_));
+    #[cfg(target_arch = "wasm32")]
+    let in_composer = false;
+    let width = if in_composer {
+        DialogSize::Normal.width(window_width).min(386.0)
+    } else {
+        DialogSize::Large.width(window_width)
+    }
+    .max(196.0);
+    let heading = if in_composer {
+        copy("Chat account", "Аккаунт чата")
+    } else {
+        copy("Accounts and usage", "Аккаунты и использование")
+    };
     let close_label = copy("Close accounts", "Закрыть панель аккаунтов");
     let header = row()
         .w_full()
@@ -259,16 +318,36 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
                 .child(icon(&ic::CLOSE, 14.0).color(p.icon_muted))
                 .on_press(close),
         );
-    let (subtitle, body) = match content {
-        Content::Live(usage) => (
-            copy("Current local profile", "Текущий локальный профиль"),
-            col()
-                .w_full()
-                .gap(8.0)
-                .child(live::list(s, &p, width))
-                .children(quota::view(s, &p, usage, width)),
-        ),
-        Content::Preview { selected } => (
+    #[cfg(not(target_arch = "wasm32"))]
+    let management = manage::view(s, &p);
+    #[cfg(target_arch = "wasm32")]
+    let management: Option<El> = None;
+    let managing = management.is_some();
+    let (subtitle, body) = match (content, management) {
+        (Content::Live(_), Some(body)) => {
+            (copy("Account management", "Управление аккаунтами"), body)
+        }
+        (Content::Live(usage), None) => {
+            let profiles = quota::view(s, &p, usage, width);
+            #[cfg(not(target_arch = "wasm32"))]
+            let notice = quota::chat::notice(s, &p);
+            #[cfg(target_arch = "wasm32")]
+            let notice: Option<El> = None;
+            let height = rune::memo::layout_with("window", |r| r[3]).unwrap_or(640.0);
+            let reserved = if profiles.is_some() { 480.0 } else { 190.0 };
+            let extra = if notice.is_some() { 48.0 } else { 0.0 };
+            let available = (height - reserved - extra).clamp(150.0, 500.0);
+            (
+                copy("Current local profile", "Текущий локальный профиль"),
+                col()
+                    .w_full()
+                    .gap(8.0)
+                    .children(notice)
+                    .child(live::list(s, &p, width, available))
+                    .children(profiles),
+            )
+        }
+        (Content::Preview { selected }, _) => (
             copy(
                 "Choose an account for the session · Sample data",
                 "Выберите аккаунт для сессии · Демоданные",
@@ -280,15 +359,13 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
                 .child(preview_row(&p, 1, *selected == 1, width)),
         ),
         #[cfg(not(target_arch = "wasm32"))]
-        Content::Session(picker) => (
-            copy(
-                "Fixed account for this chat",
-                "Закреплённый аккаунт для этого чата",
-            ),
-            session::view(s, &p, picker),
-        ),
+        (Content::Session(picker), _) => ("", session::view(s, &p, picker)),
     };
-    let connect = action(&p, "arc-account-connect", "Continue with ChatGPT");
+    let connect = action(
+        &p,
+        "arc-account-connect",
+        copy("Add account", "Добавить аккаунт"),
+    );
     let connect = if matches!(content, Content::Live(_)) && s.live() {
         connect.on_press(|s: &mut App, tx: &mut Tx| {
             close(s, tx);
@@ -313,11 +390,12 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
         {
             action(
                 &p,
-                "arc-account-limits",
-                copy("Manage limits", "Управление лимитами"),
+                "arc-account-manage",
+                copy("Manage accounts", "Управление аккаунтами"),
             )
-            .on_press(|_: &mut App, tx: &mut Tx| {
-                crate::open_in::open_external(tx, "https://chatgpt.com/settings/usage");
+            .on_press(|s: &mut App, tx: &mut Tx| {
+                close(s, tx);
+                s.open_connect_accounts(live::OPENAI, true, tx);
             })
         }
         Content::Live(_) => providers,
@@ -342,10 +420,6 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
     } else {
         col().w_full().gap(6.0).child(connect).child(secondary)
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    let in_composer = matches!(content, Content::Session(_));
-    #[cfg(target_arch = "wasm32")]
-    let in_composer = false;
     let popup = col()
         .key(OVERLAY)
         .role("dialog")
@@ -368,9 +442,9 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
         .border(1.0, p.border)
         .on_press(|_: &mut App| {})
         .child(header)
-        .child(text(subtitle).font(UI_SMALL).color(p.muted))
+        .children((!subtitle.is_empty()).then(|| text(subtitle).font(UI_SMALL).color(p.muted)))
         .child(body)
-        .children((!in_composer).then_some(footer));
+        .children((!in_composer && !managing).then_some(footer));
     let scrim = el()
         .key("arc-accounts-dismiss")
         .a11y_hidden()
@@ -382,10 +456,15 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
 }
 
 fn action(p: &Pal, key: &'static str, caption: &'static str) -> El {
+    action_frame(p, key)
+        .label_static(caption)
+        .child(text(caption).font(UI_SMALL).color(p.text))
+}
+
+fn action_frame(p: &Pal, key: &'static str) -> El {
     row()
         .key(key)
         .role("button")
-        .label_static(caption)
         .h(28.0)
         .px(8.0)
         .center_y()
@@ -394,7 +473,6 @@ fn action(p: &Pal, key: &'static str, caption: &'static str) -> El {
         .fill(p.layer2)
         .hover(p.hover)
         .focus_inset(p)
-        .child(text(caption).font(UI_SMALL).color(p.text))
 }
 
 fn preview_row(p: &Pal, index: usize, selected: bool, width: f32) -> El {
@@ -497,13 +575,18 @@ fn preview_row(p: &Pal, index: usize, selected: bool, width: f32) -> El {
         .on_press(move |s: &mut App| step(s.kernel.slots.get_mut(&PANEL), Event::Select(index)))
 }
 
-fn quota_bar(p: &Pal, window: &'static str, used: u8) -> El {
-    let percent = format!("{used}%");
+fn quota_bar(p: &Pal, window: &str, remaining: u8) -> El {
+    let percent = format!("{remaining}%");
     row()
         .w_full()
         .gap(6.0)
         .center_y()
-        .child(text(window).font(UI_SMALL).color(p.muted).w(49.0))
+        .child(
+            text(window.to_owned())
+                .font(UI_SMALL)
+                .color(p.muted)
+                .w(64.0),
+        )
         .child(
             row()
                 .h(6.0)
@@ -512,11 +595,11 @@ fn quota_bar(p: &Pal, window: &'static str, used: u8) -> El {
                 .fill(p.pressed)
                 .child(
                     el().h(6.0)
-                        .grow(f32::from(used))
+                        .grow(f32::from(remaining))
                         .radius(3.0)
                         .fill(p.account_usage_accent()),
                 )
-                .child(el().grow(f32::from(100 - used))),
+                .child(el().grow(f32::from(100 - remaining))),
         )
         .child(text(percent).font(UI_SMALL).color(p.text).w(32.0))
 }

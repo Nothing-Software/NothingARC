@@ -130,6 +130,7 @@ pub enum Event {
     Result { session: u32, provider: String, event: ConnEvent, catalog: Option<Snapshot> },
     AccountsSynced(Accounts),
     AccountAdd,
+    AccountReconnect { id: String, method: String },
     RenameStarted(String),
     RenameClosed,
     RemovePrompted(String),
@@ -235,6 +236,12 @@ pub fn transition(d: &Dialog, event: Event) -> Transition {
         Event::Navigate(target) if Some(target) == back_target(d) => back(d, p),
         Event::Navigate(_) => same(vec![]),
         Event::AccountsSynced(accounts) => synced(d, p, accounts),
+        Event::AccountReconnect { id, method } if p.id == "openai" => {
+            let Step::Accounts { action: AccountAction::Idle, connect } = &p.step else { return same(vec![]) };
+            let Some(result) = conn::reconnect(connect, id, &method) else { return same(vec![]) };
+            let step = Step::Connect { back: ReturnTo::Accounts, copied: None, connect: connect.clone() };
+            connect_transition(d, p, &step, result, None)
+        }
         Event::Input(e) => match p.step.connect() {
             Some(c) => connect_transition(d, p, &p.step, conn::transition(c, e), None),
             None => same(vec![]),

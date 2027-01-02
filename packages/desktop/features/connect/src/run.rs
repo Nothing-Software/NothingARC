@@ -37,6 +37,7 @@ pub enum ConnectJob {
 /// Boxed payload for [`ConnectRequest::StartSignIn`].
 #[derive(Clone, Debug)]
 pub struct StartSignInRequest {
+    pub reconnect: Option<String>,
     pub session: u32,
     pub provider: String,
     pub dir: Option<String>,
@@ -233,12 +234,12 @@ pub async fn execute_request(srv: &Server, request: ConnectRequest) -> ConnectRe
             dialog_result(session, provider, Answer::Loaded { attempt, catalog, manual: false })
         }
         ConnectRequest::StartSignIn(req) => {
-            let StartSignInRequest { session, provider, dir, attempt, method_id, kind, answer, window_id, desktop_return } = *req;
+            let StartSignInRequest { session, provider, dir, attempt, method_id, kind, answer, reconnect, window_id, desktop_return } = *req;
             let console = provider == CONSOLE;
             let result = match kind {
                 MethodKind::Command => srv.command_connect(&provider, dir.as_deref(), &method_id).await.map(|id| Answer::CommandStarted { attempt, id }),
                 MethodKind::External => srv.connect_external(&provider, dir.as_deref(), &method_id, answer.as_ref()).await.map(|()| Answer::ExternalSaved { attempt }),
-                _ => srv.oauth_connect(&provider, dir.as_deref(), &method_id, answer.as_ref()).await.map(|mut auth| {
+                _ => srv.oauth_connect_account(&provider, dir.as_deref(), &method_id, answer.as_ref(), reconnect.as_deref()).await.map(|mut auth| {
                     // Only ask Console to redirect back via `opencode://console/authorized` on
                     // native builds that actually register the `opencode` URL scheme (not
                     // dev/beta/local/wasm32, where `opencode://` would hijack into another app).
@@ -475,14 +476,14 @@ fn run_sign_in(host: &mut dyn ConnectHost, server: &ServerKey, dir: Option<&str>
     let (dir, console) = (dir.map(str::to_owned), provider == CONSOLE);
     match effect {
         SignIn::Load { attempt } => spawn_server_on(host, server, ConnectRequest::LoadIntegration { session, provider, dir, attempt }),
-        SignIn::Start { attempt, method, answer } => {
+        SignIn::Start { attempt, method, answer, reconnect } => {
             let (answer, method_id, kind) = (answer.map(Value::Object), method.id.unwrap_or_default(), method.kind);
             if !host.can_write() {
                 defer_dialog(host, server, session, provider, start_failed_event(attempt, console, kind, read_only()));
                 return;
             }
             let (window_id, desktop_return) = (host.window_id().to_owned(), host.console_desktop_return());
-            spawn_server_on(host, server, ConnectRequest::StartSignIn(Box::new(StartSignInRequest { session, provider, dir, attempt, method_id, kind, answer, window_id, desktop_return })));
+            spawn_server_on(host, server, ConnectRequest::StartSignIn(Box::new(StartSignInRequest { session, provider, dir, attempt, method_id, kind, answer, reconnect, window_id, desktop_return })));
         }
         SignIn::OpenBrowser { attempt_id, url } => {
             let opened = !host.is_headless() && host.open_external(&url, tx);

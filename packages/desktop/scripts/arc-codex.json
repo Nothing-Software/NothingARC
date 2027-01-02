@@ -1,0 +1,24 @@
+{
+  "version": "0.180.0",
+  "variant": "codex-app-server",
+  "license": "d17f227e4df5da1600391338865ce0f3055211760a36688f816941d58232d8dc",
+  "notice": "9d71575ecfd9a843fc1677b0efb08053c6ba9fd686a0de1a6f5382fd3c220915",
+  "targets": {
+    "windows-x64": {
+      "triple": "x86_64-pc-windows-msvc",
+      "sha256": "805ba31f9ec84296d9d7e697d06fef5dc842c4c3e68ca0a5a8e435e95585b20f"
+    },
+    "windows-arm64": {
+      "triple": "aarch64-pc-windows-msvc",
+      "sha256": "f0e4eb2db02b5a5811e776e4799e0be6fdebfdc33e022011baad4e908ee61348"
+    },
+    "darwin-arm64": {
+      "triple": "aarch64-apple-darwin",
+      "sha256": "348ecb62741686378aadb4ba610b264d6c29a9bacf0eb02108249e6a74497ecd"
+    },
+    "darwin-x64": {
+      "triple": "x86_64-apple-darwin",
+      "sha256": "26114c0d3daf4682a21d47cc366c20d919dd917295da9b9afd7a0ffd28864cae"
+    }
+  }
+}

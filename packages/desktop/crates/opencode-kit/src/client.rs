@@ -17,6 +17,7 @@ use crate::wire_error::{WireError, WireKind};
 
 mod automations;
 mod arc_accounts;
+pub use arc_accounts::{ArcAccount, ArcAccountMigration, CodexLimits, CodexWindow};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod browser_rpc;
 mod downloads;

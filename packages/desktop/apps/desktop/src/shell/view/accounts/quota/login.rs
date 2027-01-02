@@ -1,10 +1,8 @@
-use std::fs;
-use std::path::{Path, PathBuf};
-
 use opencode_kernel::Slot;
 use rune::{El, Tx, text};
 
 use super::super::{Content, PANEL, Panel, action, copy};
+use super::profile::{self, Profile};
 use super::{State, codex};
 use crate::App;
 use crate::palette::Pal;
@@ -38,11 +36,26 @@ pub(super) fn button(app: &App, p: &Pal) -> El {
     if busy(app) {
         return button.disabled(true).opacity(0.55);
     }
-    button.on_press(connect)
+    button.on_press(|app: &mut App| connect(app, None))
 }
 
-pub(super) fn disconnect_button(app: &App, p: &Pal, profile: &Path) -> El {
-    let button = action(p, "arc-plan-disconnect", copy("Disconnect", "Отключить"));
+pub(super) fn reconnect_button(app: &App, p: &Pal, profile: &Profile) -> El {
+    let button = action(
+        p,
+        "arc-plan-reconnect",
+        copy("Sign in again", "Войти снова"),
+    )
+    .key(format!("arc-plan-reconnect-{}", profile.id()));
+    if busy(app) {
+        return button.disabled(true).opacity(0.55);
+    }
+    let profile = profile.clone();
+    button.on_press(move |app: &mut App| connect(app, Some(profile.clone())))
+}
+
+pub(super) fn disconnect_button(app: &App, p: &Pal, profile: &Profile) -> El {
+    let button = action(p, "arc-plan-disconnect", copy("Disconnect", "Отключить"))
+        .key(format!("arc-plan-disconnect-{}", profile.id()));
     if busy(app) {
         return button.disabled(true).opacity(0.55);
     }
@@ -59,8 +72,8 @@ pub(super) fn status(app: &App, p: &Pal) -> Option<El> {
         ),
         Login::Disconnecting => copy("Disconnecting…", "Отключение…"),
         Login::ConnectionFailed => copy(
-            "Could not connect the account. Try again or check the account limit for this panel.",
-            "Не удалось подключить аккаунт. Повторите вход или проверьте число подключённых аккаунтов.",
+            "Could not connect. Check the account, workspace and duplicate connections.",
+            "Не удалось подключить. Проверьте аккаунт, рабочее пространство и дубликаты.",
         ),
         Login::DisconnectionFailed => copy(
             "Could not disconnect the account.",
@@ -70,11 +83,11 @@ pub(super) fn status(app: &App, p: &Pal) -> Option<El> {
     Some(text(message).font(UI_SMALL).color(p.muted))
 }
 
-fn connect(app: &mut App) {
+fn connect(app: &mut App, target: Option<Profile>) {
     if busy(app) || crate::headless() || !app.can_write() {
         return;
     }
-    let (Some(binary), Some(root)) = (codex::bundled(), codex::profiles_root()) else {
+    let (Some(binary), Some(root)) = (crate::servers::sidecar::bundled_codex(), codex::profiles_root()) else {
         return;
     };
     *app.kernel.slots.get_mut(&LOGIN) = Login::Connecting;
@@ -83,24 +96,20 @@ fn connect(app: &mut App) {
         .name("arc-quota-login".into())
         .spawn(move || {
             let success = (|| {
-                if codex::profiles(&root).len() >= codex::MAX_ACCOUNTS {
-                    return None;
-                }
-                fs::create_dir_all(&root).ok()?;
-                let mut id = [0; 16];
-                getrandom::fill(&mut id).ok()?;
-                let profile = root.join(format!("{:032x}", u128::from_le_bytes(id)));
-                fs::create_dir(&profile).ok()?;
-                let account = codex::register_account(&binary, &profile, |url| {
+                let parent = match &target {
+                    Some(previous) if previous.current() && previous.identity().is_some() => {
+                        &previous.directory
+                    }
+                    None if profile::list(&root).len() < profile::MAX_ACCOUNTS => &root,
+                    _ => return None,
+                };
+                let home = profile::create(parent)?;
+                let account = codex::register_account(&binary, &home, |url| {
                     deliver(Box::new(move |_: &mut App, tx: &mut Tx| {
                         crate::open_in::open_external(tx, &url);
                     }));
-                })?;
-                if fs::write(profile.join(codex::IDENTITY_FILE), account).is_err() {
-                    let _ = codex::forget_account(&binary, &profile);
-                    return None;
-                }
-                Some(())
+                });
+                codex::save_account(&binary, &root, target.as_ref(), &home, account)
             })()
             .is_some();
             deliver(Box::new(move |app: &mut App, _: &mut Tx| {
@@ -112,14 +121,14 @@ fn connect(app: &mut App) {
     }
 }
 
-fn disconnect(app: &mut App, profile: PathBuf) {
+fn disconnect(app: &mut App, profile: Profile) {
     if busy(app) || !app.can_write() {
         return;
     }
-    let (Some(binary), Some(root)) = (codex::bundled(), codex::profiles_root()) else {
+    let (Some(binary), Some(root)) = (crate::servers::sidecar::bundled_codex(), codex::profiles_root()) else {
         return;
     };
-    if profile.parent() != Some(root.as_path()) {
+    if profile.directory.parent() != Some(root.as_path()) {
         return;
     }
     *app.kernel.slots.get_mut(&LOGIN) = Login::Disconnecting;

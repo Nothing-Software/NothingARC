@@ -1,12 +1,6 @@
 import { FileSystem } from "@opencode/core/filesystem"
-import { Credential } from "@opencode/core/credential"
-import { Database } from "@opencode/core/database/database"
-import { Integration } from "@opencode/core/integration"
-import {
-  isChatGPTAccount,
-  metadataKey as arcAccountKey,
-  write as writeArcAccount,
-} from "@opencode/core/session/arc-account"
+import { Bus } from "@opencode/core/bus"
+import { ArcSessionAccount } from "@opencode/core/session/arc-account"
 import { Instance } from "@opencode/core/instance/service"
 import { Session } from "@opencode/core/session"
 import { SessionAsset } from "@opencode/core/session/asset"
@@ -59,6 +53,7 @@ function missingForm(id: Form.ID) {
 
 export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handlers) =>
   Effect.gen(function* () {
+    const bus = yield* Bus.Service
     const session = yield* Session.Service
     const transfer = yield* SessionTransfer.Service
     const instructions = yield* InstructionEntry.Service
@@ -155,20 +150,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.create",
         Effect.fnUntraced(function* (ctx) {
-          let metadata = ctx.payload.metadata
-          if (metadata && Object.hasOwn(metadata, arcAccountKey)) {
-            const { [arcAccountKey]: _, ...clean } = metadata
-            metadata = clean
-          }
-          if (
-            ctx.payload.arcPinPrimaryChatGPT &&
-            ctx.payload.parentID === undefined &&
-            ctx.payload.model?.providerID === "openai"
-          ) {
-            const credentials = yield* Credential.Service
-            const primary = (yield* credentials.list(Integration.ID.make("openai"))).at(-1)
-            if (isChatGPTAccount(primary)) metadata = { ...metadata, [arcAccountKey]: primary.id }
-          }
+          const metadata = yield* ArcSessionAccount.initial(
+            ctx.payload.metadata,
+            ctx.payload.arcPinPrimaryChatGPT === true &&
+              ctx.payload.parentID === undefined &&
+              ctx.payload.model?.providerID === "openai",
+          )
           return {
             data: yield* session
               .create({
@@ -382,19 +369,39 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         }),
       )
       .handle(
+        "session.migrateArcAccount",
+        Effect.fnUntraced(function* (ctx) {
+          const result = yield* ArcSessionAccount.migrate(ctx.payload).pipe(Effect.provideService(Bus.Service, bus))
+          if (result === "invalid")
+            return yield* new InvalidRequestError({
+              message: "Choose an existing ChatGPT connection and a connected Codex account.",
+            })
+          if (result === "stale")
+            return yield* new ConflictError({
+              resource: ctx.payload.source,
+              message: "Account or chat bindings changed. Review the migration again.",
+            })
+          return { data: result }
+        }),
+      )
+      .handle(
         "session.arcAccount",
         Effect.fnUntraced(function* (ctx) {
           const info = yield* requireSession(ctx.params.sessionID)
-          const account = ctx.payload.accountID
-          if (account !== null) {
-            const credentials = yield* Credential.Service
-            if (!isChatGPTAccount(yield* credentials.get(account)))
-              return yield* new InvalidRequestError({
-                field: "accountID",
-                message: "Choose an account connected with Sign in with ChatGPT.",
-              })
-          }
-          yield* writeArcAccount((yield* Database.Service).db, info.id, account)
+          const auto = ctx.payload.experimental?.auto === true
+          if (auto && ctx.payload.accountID !== null)
+            return yield* new InvalidRequestError({
+              field: "accountID",
+              message: "Automatic selection requires a null accountID.",
+            })
+          const saved = yield* ArcSessionAccount.select(info.id, ctx.payload.accountID, auto).pipe(
+            Effect.provideService(Bus.Service, bus),
+          )
+          if (!saved)
+            return yield* new InvalidRequestError({
+              field: "accountID",
+              message: "Choose a connected ChatGPT or Codex account.",
+            })
           return HttpApiSchema.NoContent.make()
         }),
       )

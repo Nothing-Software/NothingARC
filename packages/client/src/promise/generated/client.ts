@@ -99,6 +99,8 @@ import type {
   ExperimentalSessionSideListOutput,
   ExperimentalSessionSideMetadataInput,
   ExperimentalSessionSideMetadataOutput,
+  ExperimentalSessionMigrateArcAccountInput,
+  ExperimentalSessionMigrateArcAccountOutput,
   ExperimentalSessionSkillInput,
   ExperimentalSessionSkillOutput,
   ExperimentalSessionWaitInput,
@@ -399,6 +401,10 @@ import type {
   WebsearchProvidersOutput,
   WebsearchQueryInput,
   WebsearchQueryOutput,
+  ExperimentalUsageCodexModelsInput,
+  ExperimentalUsageCodexModelsOutput,
+  ExperimentalUsageCodexInput,
+  ExperimentalUsageCodexOutput,
   ExperimentalUsageLimitsInput,
   ExperimentalUsageLimitsOutput,
   ExperimentalFlagGetInput,
@@ -828,7 +834,7 @@ export function make(options: ClientOptions) {
           {
             method: "PUT",
             path: `/api/session/${encodeURIComponent(input.sessionID)}/arc-account`,
-            body: { accountID: input["accountID"] },
+            body: { accountID: input["accountID"], experimental: input["experimental"] },
             successStatus: 204,
             declaredStatuses: [400, 401, 404],
             empty: true,
@@ -1238,6 +1244,18 @@ export function make(options: ClientOptions) {
               requestOptions,
             ).then((value) => value.data),
         },
+        migrateArcAccount: (input: ExperimentalSessionMigrateArcAccountInput, requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalSessionMigrateArcAccountOutput }>(
+            {
+              method: "POST",
+              path: `/api/experimental/session/arc-account/migrate`,
+              body: { source: input["source"], target: input["target"], confirm: input["confirm"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 409],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
         skill: (input: ExperimentalSessionSkillInput, requestOptions?: RequestOptions) =>
           request<ExperimentalSessionSkillOutput>(
             {
@@ -2428,6 +2446,30 @@ export function make(options: ClientOptions) {
         },
       },
       usage: {
+        codexModels: (input?: ExperimentalUsageCodexModelsInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalUsageCodexModelsOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/usage/codex-models`,
+              query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        codex: (input: ExperimentalUsageCodexInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalUsageCodexOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/usage/codex/${encodeURIComponent(input.credentialID)}`,
+              query: { location: input["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
         limits: (input?: ExperimentalUsageLimitsInput, requestOptions?: RequestOptions) =>
           request<ExperimentalUsageLimitsOutput>(
             {
@@ -2596,7 +2638,12 @@ export function make(options: ClientOptions) {
               method: "POST",
               path: `/api/integration/${encodeURIComponent(input.integrationID)}/connect/oauth`,
               query: { location: input["location"] },
-              body: { methodID: input["methodID"], answer: input["answer"], label: input["label"] },
+              body: {
+                methodID: input["methodID"],
+                answer: input["answer"],
+                label: input["label"],
+                experimental: input["experimental"],
+              },
               successStatus: 200,
               declaredStatuses: [400, 401, 404],
               empty: false,

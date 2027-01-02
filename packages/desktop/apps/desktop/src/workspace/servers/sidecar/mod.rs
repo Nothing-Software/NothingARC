@@ -14,6 +14,8 @@
 #![deny(unsafe_code)]
 
 mod cli;
+mod codex;
+pub(crate) use codex::bundled_codex;
 pub mod host;
 mod probe;
 mod process;

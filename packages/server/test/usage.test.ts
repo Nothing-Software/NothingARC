@@ -76,6 +76,32 @@ it.live("returns null for a location that isn't signed in to OpenCode Console", 
   }),
 )
 
+it.live("excludes API keys and legacy ChatGPT logins from the Codex model catalog", () =>
+  Effect.gen(function* () {
+    const handler = yield* ServerFetch.make({
+      database: { path: ":memory:" },
+      fs: { filewatcher: false },
+      models: { fetch: false },
+    })
+    const request = (path: string, value?: unknown) =>
+      Effect.promise(() =>
+        handler(
+          new Request("http://opencode.local/api/" + path, {
+            method: value ? "POST" : "GET",
+            headers: { "content-type": "application/json" },
+            body: value ? JSON.stringify({ integrationID: "openai", value, activate: false }) : undefined,
+          }),
+        ),
+      )
+    expect((yield* request("credential", { type: "key", key: "fixture" })).status).toBe(200)
+    const oauth = { type: "oauth", methodID: "chatgpt-token-sharing", access: "fixture", refresh: "fixture", expires: 0 }
+    expect((yield* request("credential", oauth)).status).toBe(200)
+    const result = yield* request("experimental/usage/codex-models")
+    expect(result.status).toBe(200)
+    expect(yield* Effect.promise(() => result.json())).toMatchObject({ data: [] })
+  }).pipe(Effect.scoped),
+)
+
 it.live("reports usage limits Console can't provide as unavailable", () =>
   Effect.gen(function* () {
     const result = yield* request(() =>

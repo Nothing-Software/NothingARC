@@ -68,6 +68,11 @@ impl App {
             }
         }
         if matches!(ty, "credential.updated" | "credential.switched" | "integration.updated") {
+            #[cfg(not(target_arch = "wasm32"))]
+            if ty == "integration.updated" || data["integrationID"] == "openai" {
+                let changed = (ty == "credential.updated").then(|| data["credentialID"].as_str()).flatten();
+                crate::view::accounts::discover(self, changed);
+            }
             // `packages/client/src/solid/data.ts:1489-1520, 1572-1588`
             if crate::connect::on_credential_or_integration_updated(
                 self,

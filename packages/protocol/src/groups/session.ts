@@ -424,16 +424,45 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
       ),
     )
     .add(
+      HttpApiEndpoint.post("session.migrateArcAccount", "/api/experimental/session/arc-account/migrate", {
+        payload: Schema.Struct({
+          source: Credential.ID,
+          target: Credential.ID,
+          confirm: Schema.optional(Schema.NonEmptyString),
+        }),
+        success: Schema.Struct({
+          data: Schema.Struct({
+            count: NonNegativeInt,
+            revision: Schema.String,
+            sourceLabel: Schema.String,
+            targetLabel: Schema.String,
+          }),
+        }).annotate({ identifier: "ArcAccountMigrationResponse" }),
+        error: [InvalidRequestError, ConflictError],
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.session.migrateArcAccount",
+          summary: "Preview or move ARC chat bindings to Codex",
+          description:
+            "Experimental: may change without compatibility guarantees. Omit confirm to preview all chats pinned to the source, including archived chats. Send the returned revision as confirm to move exactly that set atomically.",
+        }),
+      ),
+    )
+    .add(
       HttpApiEndpoint.put("session.arcAccount", "/api/session/:sessionID/arc-account", {
         params: { sessionID: Session.ID },
-        payload: Schema.Struct({ accountID: Schema.NullOr(Credential.ID) }),
+        payload: Schema.Struct({
+          accountID: Schema.NullOr(Credential.ID),
+          experimental: Schema.optional(Schema.Struct({ auto: Schema.optional(Schema.Boolean) })),
+        }),
         success: HttpApiSchema.NoContent,
         error: [SessionNotFoundError, InvalidRequestError],
       }).annotateMerge(
         OpenApi.annotations({
           identifier: "session.arcAccount",
-          summary: "Select ARC's fixed ChatGPT account",
-          description: "Set the account for the session's next turn. Null restores the provider default.",
+          summary: "Select the ARC account for a chat",
+          description:
+            "Pin a credential or pass null to follow the primary. With null, experimental.auto opts this chat into automatic selection across connected Codex accounts. Changes apply to the next response. Experimental: may change without compatibility guarantees.",
         }),
       ),
     )

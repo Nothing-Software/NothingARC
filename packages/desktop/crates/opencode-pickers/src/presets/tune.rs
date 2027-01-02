@@ -96,6 +96,9 @@ fn tune_bar_frame(p: &Pal, buttons: Vec<El>, speed: Option<El>) -> El {
 
 pub(super) fn tune_bar<S: PickerHost>(s: &S, p: &Pal, row_item: &Row<'_>, offered: &[Speed], menu_w: f32) -> El {
     let levels = effort_scale(row_item.model.effort_levels());
+    if row_item.model.provider() == "openai" && s.pickers().access.is_some() {
+        return codex_controls(s, p, row_item, offered, levels);
+    }
     let crowded = levels.len() > 6 || (menu_w < 350.0 && levels.len() > 4);
     let mut buttons = Vec::with_capacity(levels.len());
     for level in levels {
@@ -109,8 +112,86 @@ pub(super) fn tune_bar<S: PickerHost>(s: &S, p: &Pal, row_item: &Row<'_>, offere
     tune_bar_frame(
         p,
         buttons,
-        speed_button::<S>(s, p, row_item.preset.speed.as_deref(), offered),
+        speed_button::<S>(s, p, row_item.preset.speed.as_deref(), offered, false),
     )
+}
+
+fn codex_controls<S: PickerHost>(s: &S, p: &Pal, item: &Row<'_>, offered: &[Speed], levels: Vec<String>) -> El {
+    let selected = item.model.resolve_effort(item.preset.variant.as_deref());
+    let current = item.preset.speed.as_deref();
+    let ultra = offered.iter().any(|speed| speed.id == "ultrafast");
+    let mut header = row().w_full().center_y().gap(6.0);
+    if ultra {
+        let on = current == Some("ultrafast");
+        let mut tip = speed_description(Some("ultrafast"), offered).to_owned();
+        if let Some(key) = s.pickers().speed_model_key(&item.model.key, Some("ultrafast"))
+            && let Some(owner) = s.pickers().model_owner(&key)
+        {
+            tip.push_str(" · ");
+            tip.push_str(owner);
+        }
+        header = header.child(
+            row().key("model-presets-ultrafast").role("button").label_static("Ultrafast")
+                .checked(on).help(tip).help_above().preserve_focus_on_press(true)
+                .h(28.0).px(7.0).gap(4.0).center().radius(6.0)
+                .fill(if on { p.layer2 } else { Color::TRANSPARENT }).hover(p.hover)
+                .box_shadow(Pal::ring_in(if on { p.accent } else { p.border }))
+                .child(speed_icon(p, 2))
+                .child(text("Ultrafast").font(SMALL_MED).color(if on { p.accent } else { p.text }))
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    tx.instant();
+                    set_speed(s, (!on).then(|| "ultrafast".to_owned()), true);
+                }),
+        );
+    }
+    let mut title = col().grow(1.0).min_w(0.0).center();
+    if let Some(level) = selected {
+        title = title.child(text(effort_label(level)).font(SMALL_MED).color(p.accent));
+    }
+    header = header.child(title.child(text(item.model.name.to_string()).font(FOOTNOTE)
+        .color(p.muted).truncate_fade().min_w(0.0)));
+    if let Some(speed) = speed_button(s, p, current, offered, ultra) {
+        header = header.child(speed);
+    }
+    if let Some(default) = item.model.resolve_effort(None) {
+        let level = default.to_owned();
+        let reset = opencode_i18n::t!("common.reset");
+        header = header.child(row().key("model-presets-reset").role("button")
+            .label_static(reset).help(format!("{reset} · {}", effort_label(default))).help_above()
+            .size(26.0, 28.0).radius(5.0).center().hover(p.hover).preserve_focus_on_press(true)
+            .child(icon(&ic::RESET, 14.0).color(p.icon_muted))
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                tx.instant();
+                set_effort(s, level.clone(), true);
+            }));
+    }
+    let mut panel = col().key("model-presets-tune").w_full().padding(8.0).gap(4.0).child(header);
+    if levels.len() > 1 {
+        let mut track = row().key("model-presets-levels").role("group")
+            .label_static(opencode_i18n::t!("model.presets.effort")).w_full().radius(12.0).fill(p.layer2);
+        let active = levels.iter().position(|v| Some(v.as_str()) == selected);
+        let last = levels.len() - 1;
+        for (i, level) in levels.into_iter().enumerate() {
+            let on = active == Some(i);
+            let size = if on { 14.0 } else { 6.0 };
+            let rail = |edge: bool, filled: bool| rune::el().grow(1.0).h(3.0)
+                .fill(if edge { Color::TRANSPARENT } else if filled { p.accent } else { p.border });
+            let label = effort_label(&level);
+            track = track.child(row().key(format!("preset-level-{level}")).role("button")
+                .label(label.clone()).help(label).help_above().checked(on).preserve_focus_on_press(true)
+                .grow(1.0).min_w(0.0).h(24.0).center_y().radius(12.0).hover(p.hover)
+                .child(rail(i == 0, active.is_some_and(|n| i <= n)))
+                .child(rune::el().size(size, size).radius(size / 2.0)
+                    .fill(if active.is_some_and(|n| i <= n) { p.accent } else { p.icon_muted }))
+                .child(rail(i == last, active.is_some_and(|n| i < n)))
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    tx.instant();
+                    set_effort(s, level.clone(), true);
+                }));
+        }
+        panel = panel.child(track);
+    }
+    col().key("model-presets-tune-wrap").w_full().child(rune::hairline(p.border_muted).w_full()).child(panel)
 }
 
 // Inline: a direct toggle and a price menu, including for one alternative.
@@ -120,11 +201,17 @@ fn speed_button<S: PickerHost>(
     p: &Pal,
     current: Option<&str>,
     offered: &[Speed],
+    dedicated_ultra: bool,
 ) -> Option<El> {
-    if offered.is_empty() {
+    if offered.is_empty() || (dedicated_ultra && offered.len() == 1) {
         return None;
     }
-    let target = current.map(str::to_owned).or_else(|| super::toggle_speed(offered))?;
+    let target = if dedicated_ultra {
+        "fast".to_owned()
+    } else {
+        current.map(str::to_owned).or_else(|| super::toggle_speed(offered))?
+    };
+    let active = current == Some(target.as_str());
     let mut tip = speed_name(Some(&target));
     if let Some(factor) = speed_factor(Some(&target), offered) {
         tip.push_str(" · ");
@@ -136,17 +223,23 @@ fn speed_button<S: PickerHost>(
     let mark = speed_icon(p, bolts_of(&target, offered));
     let toggle = button()
         .key("model-presets-toggle-speed")
-        .checked(current.is_some())
+        .checked(active)
         .label(tip.clone())
-        .help(if current.is_some() { speed_name(None) } else { tip })
+        .help(if active { speed_name(None) } else { tip })
         .help_keys(vec![alt_label().to_owned(), "F".to_owned()])
         .hover_group()
         // Reserve the same space for the clock, one bolt and two bolts.
-        .w(32.0)
-        .child(if current.is_some() { mark } else { mark.group_opacity(0.65, 1.0) })
-        .on_press(|s: &mut S, tx: &mut Tx| {
+        .w(if dedicated_ultra { 52.0 } else { 32.0 })
+        .gap(3.0)
+        .child(if active { mark } else { mark.group_opacity(0.65, 1.0) })
+        .children(dedicated_ultra.then(|| text("Fast").font(SMALL_MED).color(if active { p.accent } else { p.text })))
+        .on_press(move |s: &mut S, tx: &mut Tx| {
             tx.instant();
-            flip_speed(s, true);
+            if dedicated_ultra {
+                set_speed(s, (!active).then(|| "fast".to_owned()), true);
+            } else {
+                flip_speed(s, true);
+            }
         });
     let title = opencode_i18n::t!("model.presets.speeds");
     let options = button()
@@ -165,7 +258,7 @@ fn speed_button<S: PickerHost>(
     Some(row()
         .center_y()
         .radius(6.0)
-        .fill(if current.is_some() { p.layer2 } else { Color::TRANSPARENT })
+        .fill(if active { p.layer2 } else { Color::TRANSPARENT })
         .box_shadow(Pal::ring_in(p.border))
         .child(toggle)
         .child(rune::el().size(1.0, 16.0).fill(p.border))

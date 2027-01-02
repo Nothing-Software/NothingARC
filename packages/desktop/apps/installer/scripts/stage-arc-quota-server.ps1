@@ -5,13 +5,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$version = 'rust-v0.180.0'
-$triple = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }[$Arch]
-$asset = "codex-app-server-package-$triple.tar.zst"
-$digest = @{
-    x64 = '805BA31F9EC84296D9D7E697D06FEF5DC842C4C3E68CA0A5A8E435E95585B20F'
-    arm64 = 'F0E4EB2DB02B5A5811E776E479E0BE6FDEBFDc33E022011BAAD4E908EE61348'
-}[$Arch]
+$release = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../../../scripts/arc-codex.json') | ConvertFrom-Json
+$target = $release.targets."windows-$Arch"
+$version = "rust-v$($release.version)"
+$triple = $target.triple
+$asset = "$($release.variant)-package-$triple.tar.zst"
+$digest = $target.sha256
 $stagePath = (Resolve-Path -LiteralPath $Stage).Path
 $destination = Join-Path $stagePath 'arc-quota-server'
 if (Test-Path -LiteralPath $destination) { throw 'ARC quota server staging directory already exists.' }
@@ -39,15 +38,16 @@ function Get-VerifiedFile([string] $Name, [string] $Url, [string] $Digest) {
 }
 
 $archive = Get-VerifiedFile $asset "https://github.com/openai/codex/releases/download/$version/$asset" $digest
-$license = Get-VerifiedFile 'LICENSE' "https://raw.githubusercontent.com/openai/codex/$version/LICENSE" 'D17F227E4DF5DA1600391338865CE0F3055211760A36688F816941D58232D8DC'
-$notice = Get-VerifiedFile 'NOTICE' "https://raw.githubusercontent.com/openai/codex/$version/NOTICE" '9D71575ECFD9A843FC1677B0EFB08053C6BA9FD686A0DE1A6F5382FD3C220915'
+$license = Get-VerifiedFile 'LICENSE' "https://raw.githubusercontent.com/openai/codex/$version/LICENSE" $release.license
+$notice = Get-VerifiedFile 'NOTICE' "https://raw.githubusercontent.com/openai/codex/$version/NOTICE" $release.notice
 $incoming = Join-Path $stagePath "arc-quota-stage-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $incoming | Out-Null
 & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $incoming
 if ($LASTEXITCODE -ne 0) { throw 'Could not extract the verified App Server package.' }
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $incoming 'codex-package.json') | ConvertFrom-Json
-if ($manifest.version -ne $version.Substring(6) -or $manifest.target -ne $triple -or
-    $manifest.variant -ne 'codex-app-server' -or
+if ($manifest.entrypoint -ne 'bin/codex-app-server.exe' -or
+    $manifest.version -ne $release.version -or $manifest.target -ne $triple -or
+    $manifest.variant -ne $release.variant -or
     -not (Test-Path -LiteralPath (Join-Path $incoming 'bin/codex-app-server.exe') -PathType Leaf)) {
     throw 'Unexpected App Server package layout.'
 }

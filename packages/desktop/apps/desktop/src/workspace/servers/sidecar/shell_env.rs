@@ -95,12 +95,24 @@ fn apply_service_overrides(env: &mut BTreeMap<String, String>) {
     env.insert("OPENCODE_EXPERIMENTAL_ICON_DISCOVERY".into(), "true".into());
     env.insert("OPENCODE_EXPERIMENTAL_FILEWATCHER".into(), "true".into());
     env.insert("OPENCODE_CLIENT".into(), "desktop".into());
+    // Expose speed variants as choices on the base model. Respect an explicit opt-out.
+    let flags = env.entry("OPENCODE_FLAGS".into()).or_default();
+    if !flags.split(',').any(|flag| matches!(flag.trim(), "model_speeds" | "-model_speeds")) {
+        if !flags.is_empty() { flags.push(','); }
+        flags.push_str("model_speeds");
+    }
 
     apply_arc_profile(env);
     apply_loopback_no_proxy(env);
 }
 
 fn apply_arc_profile(env: &mut BTreeMap<String, String>) {
+    env.retain(|key, _| !key.eq_ignore_ascii_case("ARC_CODEX_APP_SERVER")
+        && !key.eq_ignore_ascii_case("OPENCODE_DISABLE_AUTOUPDATE"));
+    env.insert("OPENCODE_DISABLE_AUTOUPDATE".into(), "1".into());
+    if let Some(binary) = super::bundled_codex() {
+        env.insert("ARC_CODEX_APP_SERVER".into(), binary.to_string_lossy().into_owned());
+    }
     let Some(profile) = crate::dirs::app() else { return };
     let folders = [
         ("XDG_CONFIG_HOME", profile.config()),
@@ -111,12 +123,10 @@ fn apply_arc_profile(env: &mut BTreeMap<String, String>) {
     env.retain(|key, _| {
         !folders.iter().any(|(name, _)| key.eq_ignore_ascii_case(name))
             && !key.eq_ignore_ascii_case("OPENCODE_CONFIG_DIR")
-            && !key.eq_ignore_ascii_case("OPENCODE_DISABLE_AUTOUPDATE")
     });
     for (name, path) in folders {
         env.insert(name.into(), path.to_string_lossy().into_owned());
     }
-    env.insert("OPENCODE_DISABLE_AUTOUPDATE".into(), "1".into());
 }
 
 /// Full user environment merged with the cached Unix login-shell environment, for plugin child

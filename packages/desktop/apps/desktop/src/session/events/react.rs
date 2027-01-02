@@ -218,6 +218,10 @@ impl App {
     ) -> bool {
         let (ty, data, done) = (e.ty.as_ref(), e.data.as_ref(), &e.done);
         let sid = e.session_id.as_ref();
+        #[cfg(not(target_arch = "wasm32"))]
+        if ty == "experimental.arc.account.updated" {
+            crate::view::accounts::binding_updated(self, data["sessionID"].as_str());
+        }
         if matches!(ty, "session.asset.removed" | "session.revert.staged" | "session.revert.cleared"
             | "session.revert.committed" | "session.moved" | "session.deleted")
             || (matches!(ty, "session.asset.added" | "session.asset.updated") && data["asset"]["source"] == "reply")
@@ -359,8 +363,10 @@ impl App {
             crate::sounds::event(self, e, sid);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if ty == "session.execution.succeeded" {
-            crate::view::accounts::refresh_after_reply(self);
+        if ty == "session.step.started" {
+            crate::view::accounts::started(self, sid, data["credentialID"].as_str());
+        } else if is_execution_ended(ty) || ty == "session.deleted" {
+            crate::view::accounts::refresh_after_reply(self, sid);
         }
         crate::speech::event(self, ty, data, sid);
         if ty.starts_with("session.inbox.") && !sid.is_empty() {

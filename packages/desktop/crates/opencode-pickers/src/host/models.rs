@@ -42,7 +42,8 @@ pub(super) fn model_items(pk: &Pickers, current: &str, in_drawer: bool) -> Vec<I
     // Rows are grouped by the provider's id; the header says its name as sent.
     let item = |m: &Model, group: &str, heading: &str, note: bool| Item {
         key: m.key.to_string(), label: m.name.to_string(), group: group.to_owned(), heading: heading.to_owned(),
-        note: if note { m.group.to_string() } else { String::new() }, free: m.free(), latest: m.latest(),
+        note: pk.model_owner(&m.key).unwrap_or(if note { &m.group } else { "" }).to_owned(),
+        free: m.free(), latest: m.latest(),
         workspace: None,
     };
     let current = &pk.standard_key(current);

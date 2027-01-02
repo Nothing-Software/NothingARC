@@ -513,7 +513,9 @@ fn search_header<S: PickerHost>(s: &S, p: &Pal, active_desc: String) -> El {
         .preserve_focus_on_press(true)
         .child(field)
         .children(clear);
-    row().w_full().pt(7.0).px(7.0).center_y().child(input)
+    let header = row().w_full().pt(7.0).px(7.0).center_y().child(input);
+    let Some(notice) = crate::dialog::access_notice(s, p) else { return header };
+    col().w_full().child(header).child(notice)
 }
 
 /// Stable across favorites edits and distinct even when accounts share a display name.

@@ -603,6 +603,7 @@ pub trait PickerHost: Sized + 'static {
         pk.clear_items_cache();
         let (eff, target) = {
             let st = &mut *pk.state;
+            st.access = None;
             st.provider_filter = None;
             st.collapsed_providers.clear();
             st.collapsed_providers.shrink_to(0);

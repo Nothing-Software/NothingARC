@@ -1,17 +1,17 @@
 //! Read the signed-in Codex profile via its documented stdio App Server protocol.
 
-use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
 use super::super::{Content, PANEL, Panel};
+use super::profile::{self, Account, Identity, Profile};
 use super::{Snapshot, State, Window};
 use crate::App;
 
@@ -21,7 +21,88 @@ const MAX_FRAME: u64 = 256 * 1024;
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 static PROFILE_IO: Mutex<()> = Mutex::new(());
 
+enum Update {
+    All(Vec<Snapshot>),
+    One(Profile, Snapshot),
+}
+
+enum Event {
+    Start(u64),
+    Finished(u64, Option<Update>),
+}
+
+fn step(state: &mut State, event: Event) -> bool {
+    match event {
+        Event::Start(request) => {
+            if matches!(state, State::Loading { .. }) {
+                return false;
+            }
+            let previous = match std::mem::replace(state, State::Unavailable) {
+                State::Ready { snapshot, .. } => Some(snapshot),
+                State::Failed { previous, .. } => previous,
+                _ => None,
+            };
+            *state = State::Loading { request, previous };
+        }
+        Event::Finished(request, update) => {
+            let State::Loading {
+                request: current,
+                previous,
+            } = state
+            else {
+                return false;
+            };
+            if request != *current {
+                return false;
+            }
+            *state = match update {
+                Some(Update::All(mut snapshot)) => {
+                    for item in &mut snapshot {
+                        if let Some(old) = previous
+                            .iter()
+                            .flatten()
+                            .find(|old| old.profile == item.profile)
+                        {
+                            item.keep_last(old);
+                        }
+                    }
+                    State::Ready { request, snapshot }
+                }
+                Some(Update::One(target, mut item)) => {
+                    let mut snapshot = previous.take().unwrap_or_default();
+                    if let Some(slot) = snapshot
+                        .iter_mut()
+                        .find(|old| old.profile.as_ref() == Some(&target))
+                    {
+                        item.keep_last(slot);
+                        *slot = item;
+                    }
+                    State::Ready { request, snapshot }
+                }
+                None => State::Failed {
+                    request,
+                    previous: previous.take(),
+                },
+            };
+        }
+    }
+    true
+}
+
+impl Snapshot {
+    fn keep_last(&mut self, old: &Self) {
+        if self.stale && self.profile == old.profile && self.account == old.account {
+            self.windows.clone_from(&old.windows);
+            self.observed_at = old.observed_at;
+        }
+    }
+}
+
 pub(in super::super) fn refresh(app: &mut App) {
+    start(app, None);
+}
+
+pub(super) fn start(app: &mut App, target: Option<Profile>) {
     if !app
         .live_server_ref()
         .is_some_and(|server| server.is_local())
@@ -35,24 +116,25 @@ pub(in super::super) fn refresh(app: &mut App) {
     else {
         return;
     };
-    if matches!(state, State::Loading { .. }) {
-        return;
-    }
     let Some(binary) = executable() else {
         return;
     };
     let request = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
-    let previous = match std::mem::replace(state, State::Unavailable) {
-        State::Ready { snapshot, .. } => Some(snapshot),
-        State::Failed { previous, .. } => previous,
-        _ => None,
-    };
-    *state = State::Loading { request, previous };
+    if !step(state, Event::Start(request)) {
+        return;
+    }
     app.job_after(Duration::ZERO, move |_| {
-        let result = if bundled().as_ref() == Some(&binary) {
-            profiles_root().and_then(|root| read_profiles(&binary, &root))
+        let result = if let Some(profile) = target {
+            PROFILE_IO.lock().ok().and_then(|_guard| {
+                profile.current().then(|| {
+                    let item = profile_limits(&binary, &profile);
+                    Update::One(profile, item)
+                })
+            })
+        } else if crate::servers::sidecar::bundled_codex().as_ref() == Some(&binary) {
+            profiles_root().and_then(|root| read_profiles(&binary, &root)).map(Update::All)
         } else {
-            read_limits(&binary, None).map(|snapshot| vec![snapshot])
+            read_limits(&binary, None).map(|snapshot| Update::All(vec![snapshot]))
         };
         Box::new(move |app: &mut App, _: &mut rune::Tx| {
             let Panel::Open {
@@ -62,29 +144,9 @@ pub(in super::super) fn refresh(app: &mut App) {
             else {
                 return;
             };
-            if !matches!(state, State::Loading { request: id, .. } if *id == request) {
+            if !step(state, Event::Finished(request, result)) {
                 return;
             }
-            let State::Loading { previous, .. } = state else { return };
-            *state = match result {
-                Some(mut snapshot) => {
-                    if let Some(previous) = previous.take() {
-                        for item in &mut snapshot {
-                            if !item.stale { continue }
-                            if let Some(old) = previous.iter().find(|old|
-                                old.profile == item.profile && old.account == item.account
-                            ) {
-                                item.windows.clone_from(&old.windows);
-                                item.observed_at = old.observed_at;
-                            }
-                        }
-                    }
-                    State::Ready { request, snapshot }
-                },
-                None => {
-                    State::Failed { request, previous: previous.take() }
-                }
-            };
             app.job_after(REFRESH_INTERVAL, move |_| {
                 Box::new(move |app: &mut App, _: &mut rune::Tx| {
                     if matches!(
@@ -105,14 +167,14 @@ pub(in super::super) fn refresh(app: &mut App) {
 fn read_profiles(binary: &Path, root: &Path) -> Option<Vec<Snapshot>> {
     // Logout and reads share the same OS credential entry. A read may renew it.
     let _guard = PROFILE_IO.lock().ok()?;
-    let profiles = profiles(root);
+    let profiles = profile::list(root);
     let mut results = Vec::with_capacity(profiles.len());
     for pair in profiles.chunks(2) {
         std::thread::scope(|scope| {
-            let second = pair.get(1).map(|(profile, account)| {
-                scope.spawn(move || profile_limits(binary, profile, account))
-            });
-            results.push(profile_limits(binary, &pair[0].0, &pair[0].1));
+            let second = pair
+                .get(1)
+                .map(|profile| scope.spawn(move || profile_limits(binary, profile)));
+            results.push(profile_limits(binary, &pair[0]));
             if let Some(second) = second {
                 results.push(second.join().expect("quota read worker panicked"));
             }
@@ -121,24 +183,23 @@ fn read_profiles(binary: &Path, root: &Path) -> Option<Vec<Snapshot>> {
     Some(results)
 }
 
-fn profile_limits(binary: &Path, profile: &Path, account: &str) -> Snapshot {
-    if let Some(mut snapshot) = read_limits(binary, Some(profile))
-        && snapshot.account == account
-    {
-        snapshot.profile = Some(profile.to_owned());
+fn profile_limits(binary: &Path, saved: &Profile) -> Snapshot {
+    let mut profile = saved.clone();
+    if let Some(mut snapshot) = read_limits(binary, Some(&mut profile)) {
+        snapshot.profile = Some(profile);
         return snapshot;
     }
     Snapshot {
-        account: account.to_owned(),
+        account: profile.email().to_owned(),
         windows: Vec::new(),
         observed_at: 0,
-        profile: Some(profile.to_owned()),
+        profile: Some(profile),
         stale: true,
     }
 }
 
 fn executable() -> Option<PathBuf> {
-    if let Some(binary) = bundled() {
+    if let Some(binary) = crate::servers::sidecar::bundled_codex() {
         return Some(binary);
     }
     if let Some(path) = std::env::var_os("ARC_CODEX_EXECUTABLE") {
@@ -175,65 +236,15 @@ fn executable() -> Option<PathBuf> {
     None
 }
 
-pub(super) fn bundled() -> Option<PathBuf> {
-    static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
-    PATH.get_or_init(|| {
-        let exe = std::env::current_exe().ok()?;
-        let binary = exe
-            .parent()?
-            .join("arc-quota-server/bin")
-            .join(if cfg!(windows) {
-                "codex-app-server.exe"
-            } else {
-                "codex-app-server"
-            });
-        binary.is_file().then_some(binary)
-    })
-    .clone()
-}
-
 pub(super) fn profiles_root() -> Option<PathBuf> {
     Some(crate::dirs::data()?.join("quota-accounts"))
-}
-
-pub(super) const MAX_ACCOUNTS: usize = 16;
-pub(super) const IDENTITY_FILE: &str = "account";
-
-pub(super) fn profiles(root: &Path) -> Vec<(PathBuf, String)> {
-    let mut profiles: Vec<_> = fs::read_dir(root)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            let name = entry.file_name();
-            let id = name.to_str()?;
-            if id.len() != 32
-                || !id.bytes().all(|byte| byte.is_ascii_hexdigit())
-                || !entry.file_type().ok()?.is_dir()
-            {
-                return None;
-            }
-            let path = entry.path();
-            let marker = path.join(IDENTITY_FILE);
-            if !fs::symlink_metadata(&marker)
-                .is_ok_and(|value| value.is_file() && value.len() <= 254)
-            {
-                return None;
-            }
-            let label = profile_label(&fs::read_to_string(marker).ok()?)?;
-            Some((path, label))
-        })
-        .take(MAX_ACCOUNTS)
-        .collect();
-    profiles.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)));
-    profiles
 }
 
 pub(super) fn register_account(
     binary: &Path,
     profile: &Path,
     open_url: impl FnOnce(String),
-) -> Option<String> {
+) -> Option<Account> {
     let mut rpc = launch(binary, Some(profile))?;
     let deadline = Instant::now() + TIMEOUT;
     send_frame(
@@ -265,20 +276,49 @@ pub(super) fn register_account(
             if frame["params"]["success"].as_bool() != Some(true) {
                 return None;
             }
-            return rpc.account(Instant::now() + TIMEOUT);
+            let deadline = Instant::now() + TIMEOUT;
+            let email = rpc.account(deadline)?;
+            return rpc.identity(email, deadline);
         }
     }
 }
 
-pub(super) fn forget_account(binary: &Path, profile: &Path) -> Option<()> {
+pub(super) fn save_account(
+    binary: &Path,
+    root: &Path,
+    target: Option<&Profile>,
+    home: &Path,
+    account: Option<Account>,
+) -> Option<()> {
     let _guard = PROFILE_IO.lock().ok()?;
+    if account
+        .and_then(|account| profile::commit(root, target, home, account))
+        .is_none()
+    {
+        let _ = logout(binary, home);
+        return None;
+    }
+    if let Some(previous) = target {
+        let _ = logout(binary, &previous.home());
+    }
+    Some(())
+}
+
+pub(super) fn forget_account(binary: &Path, profile: &Profile) -> Option<()> {
+    let _guard = PROFILE_IO.lock().ok()?;
+    profile.current().then_some(())?;
+    logout(binary, &profile.home())?;
+    profile.remove()
+}
+
+fn logout(binary: &Path, profile: &Path) -> Option<()> {
     let mut rpc = launch(binary, Some(profile))?;
     send_frame(
         &mut rpc.stdin,
         json!({ "id": 5, "method": "account/logout" }),
     )?;
     result(&rpc.frames, 5, Instant::now() + TIMEOUT)?;
-    fs::remove_file(profile.join(IDENTITY_FILE)).ok()
+    Some(())
 }
 
 struct AppServer(Child);
@@ -374,7 +414,7 @@ fn launch(binary: &Path, profile: Option<&Path>) -> Option<Rpc> {
         &mut stdin,
         json!({
             "id": 1, "method": "initialize",
-            "params": { "clientInfo": { "name": "nothing-arc", "title": "ARC", "version": env!("CARGO_PKG_VERSION") } }
+            "params": { "capabilities": { "experimentalApi": profile.is_some() }, "clientInfo": { "name": "nothing-arc", "title": "ARC", "version": env!("CARGO_PKG_VERSION") } }
         }),
     )?;
     result(&receive, 1, deadline)?;
@@ -399,18 +439,35 @@ impl Rpc {
         if account["type"].as_str()? != "chatgpt" {
             return None;
         }
-        profile_label(account["email"].as_str()?)
+        profile::label(account["email"].as_str()?)
+    }
+
+    fn identity(&mut self, email: String, deadline: Instant) -> Option<Account> {
+        send_frame(
+            &mut self.stdin,
+            json!({
+                "id": 6, "method": "accountSession/list",
+                "params": { "refreshWorkspaceMetadata": false }
+            }),
+        )?;
+        let result = result(&self.frames, 6, deadline)?;
+        let session = result["sessions"]
+            .as_array()?
+            .iter()
+            .find(|s| s["isActive"] == true)?;
+        Some(Account {
+            email,
+            identity: Identity {
+                user: profile::label(session["userId"].as_str()?)?,
+                workspace: profile::label(session["selectedWorkspaceAccountId"].as_str()?)?,
+            },
+        })
     }
 }
 
-fn profile_label(email: &str) -> Option<String> {
-    let email = email.trim();
-    (!email.is_empty() && email.len() <= 254 && !email.chars().any(char::is_control))
-        .then(|| email.to_owned())
-}
-
-fn read_limits(binary: &Path, profile: Option<&Path>) -> Option<Snapshot> {
-    let mut rpc = launch(binary, profile)?;
+fn read_limits(binary: &Path, profile: Option<&mut Profile>) -> Option<Snapshot> {
+    let home = profile.as_ref().map(|profile| profile.home());
+    let mut rpc = launch(binary, home.as_deref())?;
     let deadline = Instant::now() + TIMEOUT;
     let email = rpc.account(deadline)?;
     send_frame(
@@ -421,6 +478,13 @@ fn read_limits(binary: &Path, profile: Option<&Path>) -> Option<Snapshot> {
         }),
     )?;
     let limits = result(&rpc.frames, 3, deadline)?;
+    if let Some(profile) = profile {
+        let account = rpc.identity(email.clone(), deadline)?;
+        if limits["accountId"].as_str()? != account.identity.workspace || !profile.verify(&account)
+        {
+            return None;
+        }
+    }
     let bucket = limits["rateLimitsByLimitId"].get("codex").or_else(|| {
         let fallback = limits.get("rateLimits")?;
         matches!(fallback["limitId"].as_str(), None | Some("codex")).then_some(fallback)
@@ -430,7 +494,7 @@ fn read_limits(binary: &Path, profile: Option<&Path>) -> Option<Snapshot> {
         .filter_map(|key| {
             let source = bucket.get(key)?;
             let minutes = u32::try_from(source["windowDurationMins"].as_u64()?).ok()?;
-            if !matches!(minutes, 300 | 10080) {
+            if minutes == 0 {
                 return None;
             }
             let used = source["usedPercent"].as_f64()?;

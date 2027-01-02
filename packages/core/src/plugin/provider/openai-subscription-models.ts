@@ -62,7 +62,7 @@ export const track = Effect.fnUntraced(function* (
   return state
 })
 
-const Listed = Schema.Struct({
+export const Listed = Schema.Struct({
   models: Schema.Array(
     Schema.Struct({
       slug: Schema.String,
@@ -72,6 +72,14 @@ const Listed = Schema.Struct({
     }),
   ),
 })
+
+export function catalog(body: typeof Listed.Type) {
+  return Object.fromEntries(
+    body.models
+      .filter((model) => model.visibility === "list" && model.supported_in_api)
+      .map((model) => [model.slug, (model.service_tiers ?? []).map((tier) => tier.id).toSorted()]),
+  )
+}
 
 /**
  * The models the signed-in account itself can use, with the service tiers each one offers there, refreshed like GitHub
@@ -112,15 +120,11 @@ export const live = Effect.fnUntraced(function* (
             .execute(input.request(credential).pipe(HttpClientRequest.setHeader("User-Agent", App.useragent(ctx.app))))
             .pipe(
               Effect.flatMap(HttpClientResponse.schemaBodyJson(Listed)),
-              Effect.flatMap((body) => {
-                const models = body.models.filter((model) => model.visibility === "list" && model.supported_in_api)
-                if (models.length === 0) return Effect.fail(new Error("The account lists no models"))
-                return Effect.succeed(
-                  Object.fromEntries(
-                    models.map((model) => [model.slug, (model.service_tiers ?? []).map((tier) => tier.id).toSorted()]),
-                  ),
-                )
-              }),
+              Effect.map(catalog),
+              Effect.filterOrFail(
+                (models) => Object.keys(models).length > 0,
+                () => new Error("The account lists no models"),
+              ),
               Effect.timeout("15 seconds"),
             ),
         })
@@ -148,7 +152,7 @@ const speeds: Readonly<Record<string, string>> = { fast: "priority", ultrafast: 
  */
 export function allowed(listed: Readonly<Record<string, readonly string[]>>, model: { id: string; modelID?: string }) {
   const base = model.modelID ?? model.id
-  const tiers = listed[base]
+  const tiers = Object.hasOwn(listed, base) && listed[base]
   if (!tiers) return false
   if (model.id === base) return true
   const tier = speeds[model.id.slice(base.length + 1)]

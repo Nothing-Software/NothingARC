@@ -17,7 +17,8 @@ import { Provider } from "./provider.js"
 import { acceptsLiteLLMToken, isLiteLLMProvider } from "./oauth/litellm.js"
 import { foreignConnectionKeys, inheritedSettings, transcriptionEntrypoints } from "./model/inherit.js"
 import { ProviderPackages } from "./provider-packages.js"
-import { sharingEndpoint, sharingMethod } from "./session/arc-account.js"
+import { chatMethods, sharingEndpoint, sharingMethod } from "./session/arc-account.js"
+import { CodexAccount } from "./credential/codex.js"
 
 export class VariantUnavailableError extends Schema.TaggedError<VariantUnavailableError>()(
   "SessionRunnerModel.VariantUnavailableError",
@@ -121,6 +122,8 @@ export interface Resolved {
   readonly ref: Ref
   /** The stored credential the route authenticates with. Unset for an environment key or an identity token. */
   readonly credentialID?: Credential.ID
+  /** The ChatGPT subscription actually selected for this request, including an unpinned primary. */
+  readonly arcAccount?: Credential.ID
   /** Catalog capabilities used to shape requests before provider lowering. */
   readonly capabilities: Capabilities
   /** Catalog pricing in dollars per million tokens. */
@@ -607,7 +610,7 @@ export const layer = Layer.effect(
     }
     const unavailableAccount = () =>
       new Integration.AuthorizationError({
-        cause: new Error("The fixed ChatGPT account is unavailable. Reconnect it or change the chat's account."),
+        cause: new Error("The selected OpenAI account is unavailable. Reconnect it or choose another account."),
       })
     const prepare = Effect.fn("ModelResolver.prepare")(function* (
       selected: Info,
@@ -636,19 +639,62 @@ export const layer = Layer.effect(
       const credential = connection
         ? yield* integrations.connection.resolve(
             connection,
-            fixed === undefined ? undefined : { integrationID, methodID: Integration.MethodID.make(sharingMethod) },
+            fixed === undefined ? undefined : { integrationID, methods: chatMethods },
           )
         : undefined
-      if (fixed !== undefined && (credential?.type !== "oauth" || credential.methodID !== sharingMethod))
-        return yield* unavailableAccount()
       const selectedVariant = yield* withVariant(selected, variant)
       const headers = yield* authorized(identities.headers(selectedVariant.headers))
       const defaults = inheritedSettings(provider, selectedVariant.package)
       const settings = Provider.mergeOverlay(defaults, Provider.modelSettings(selectedVariant.settings))
-      if (fixed !== undefined && (settings?.baseURL !== sharingEndpoint || Provider.isAISDK(selectedVariant.package)))
+      const entry = ProviderPackages.get(selectedVariant.package)
+      const official =
+        integrationID === "openai" &&
+        selected.providerID === "openai" &&
+        entry?.provider === "openai" &&
+        entry.api === "responses" &&
+        (settings?.baseURL === sharingEndpoint || settings?.baseURL === CodexAccount.endpoint)
+      if (fixed !== undefined && !official)
         return yield* new Integration.AuthorizationError({
-          cause: new Error("A fixed account requires the official Sign in with ChatGPT provider configuration."),
+          cause: new Error("A fixed account requires the official ChatGPT or Codex provider configuration."),
         })
+      if (
+        official &&
+        connection?.type === "credential" &&
+        credential?.type === "oauth" &&
+        chatMethods.includes(credential.methodID)
+      ) {
+        const codex = CodexAccount.account(credential)
+        if (!credential.access || (!codex && credential.methodID !== sharingMethod)) return yield* unavailableAccount()
+        // The catalog can still describe the previous primary while a switch is being delivered.
+        // Always pair the selected grant with its own workspace and route.
+        const clean = Object.fromEntries(
+          Object.entries(headers ?? {}).filter(
+            ([name]) =>
+              !["authorization", "chatgpt-account-id", "originator", "x-codex-beta-features"].includes(
+                name.toLowerCase(),
+              ),
+          ),
+        )
+        const runtimeInfo: RuntimeInfo = {
+          ...selectedVariant,
+          headers: codex
+            ? {
+                ...clean,
+                "chatgpt-account-id": codex.accountID,
+                originator: "opencode",
+                "x-codex-beta-features": "remote_compaction_v2",
+              }
+            : clean,
+          settings: {
+            ...settings,
+            baseURL: codex ? CodexAccount.endpoint : sharingEndpoint,
+            encoding: "zstd",
+            ...(!codex && { transport: "http", compaction: { type: "summary" } }),
+          },
+        }
+        return { provider, credential, credentialID: connection.id, arcAccount: connection.id, runtimeInfo }
+      }
+      if (fixed !== undefined) return yield* unavailableAccount()
       // A foreign endpoint can still use the provider's AWS region in its URL.
       if (
         typeof provider?.settings?.region === "string" &&
@@ -698,14 +744,14 @@ export const layer = Layer.effect(
       variant?: VariantID,
       fixed?: Credential.ID,
     ) {
-      const { provider, credential, credentialID, runtimeInfo } = yield* prepare(selected, variant, fixed)
+      const { provider, credential, credentialID, runtimeInfo, arcAccount } = yield* prepare(selected, variant, fixed)
       // AI SDK packages read their own environment, so they keep their settings.
       const built = yield* fromCatalogModel(
         Provider.isAISDK(runtimeInfo.package) ? runtimeInfo : withKeylessAuth(provider, credential, runtimeInfo),
         credential,
         dependencies,
       )
-      if (fixed !== undefined && built.api.baseURL?.replace(/\/$/, "") !== sharingEndpoint)
+      if (arcAccount !== undefined && built.api.baseURL?.replace(/\/$/, "") !== runtimeInfo.settings?.baseURL)
         return yield* unavailableAccount()
       const toolUpdates = flags !== undefined && (yield* flags.enabled("tool_updates"))
       const model = toolUpdates ? built : withoutToolUpdates(built)
@@ -717,13 +763,18 @@ export const layer = Layer.effect(
           ...(variant === undefined ? {} : { variant }),
         }),
         credentialID,
+        arcAccount,
         capabilities: selected.capabilities,
         cost: selected.cost,
         limit: selected.limit,
         compaction: runtimeInfo.settings?.compaction,
         cache: runtimeInfo.settings?.cache,
         // The WebSocket transport can't present a client certificate, so `tls` keeps the model on HTTP.
-        transport: Provider.tls(provider?.settings ?? {}) ? "http" : provider?.settings?.transport,
+        transport: Provider.tls(provider?.settings ?? {})
+          ? "http"
+          : arcAccount
+            ? runtimeInfo.settings?.transport
+            : provider?.settings?.transport,
         chunkTimeout: Provider.timeout(provider?.settings?.chunkTimeout),
         fetch: Provider.isAISDK(runtimeInfo.package) ? AISDK.requestFetch(runtimeInfo.settings ?? {}) : undefined,
       }

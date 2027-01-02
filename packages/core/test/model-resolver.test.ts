@@ -584,25 +584,69 @@ describe("ModelResolver", () => {
           ),
         ),
       )
+    it.effect("resolves the current primary Codex workspace even before the catalog catches up", () => {
+      const id = Credential.ID.make("current")
+      const layer = resolverLayer({
+        provider: acmeProvider({ id: Provider.ID.openai, experimental: undefined }),
+        identities: identities(unused),
+        integrations: integrations(
+          () => Effect.succeed({ type: "credential", method: "oauth", id, label: "Current" }),
+          () =>
+            Effect.succeed(
+              Credential.OAuth.make({
+                type: "oauth",
+                methodID: Integration.MethodID.make("chatgpt-browser"),
+                access: "current-token",
+                refresh: "fixture",
+                expires: 0,
+                metadata: { accountID: "current-workspace" },
+              }),
+            ),
+        ),
+      })
+      return Effect.gen(function* () {
+        const resolver = yield* ModelResolver.Service
+        const resolved = yield* resolver.resolveModel(
+          model("@opencode/ai/providers/openai/responses", {
+            providerID: Provider.ID.openai,
+            settings: { baseURL: "https://api.openai.com/v1" },
+            headers: { "ChatGPT-Account-Id": "previous-workspace" },
+          }),
+        )
+        const wire = yield* sent(resolved.model)
+        expect(wire.headers.authorization).toBe("Bearer current-token")
+        expect(wire.headers["chatgpt-account-id"]).toBe("current-workspace")
+        expect(wire.url).toStartWith("https://chatgpt.com/backend-api/codex/")
+        expect(resolved.arcAccount).toBe(id)
+      }).pipe(Effect.provide(layer))
+    })
     it.effect("routes parallel fixed ChatGPT turns by account without using the primary credential", () => {
       const selected = model("@opencode/ai/providers/openai", {
         providerID: Provider.ID.openai,
         settings: { baseURL: "https://api.openai.com/v1" },
       })
-      const accounts = ["first", "second"].map((id) => Credential.ID.make(id))
+      const accounts = [
+        { id: Credential.ID.make("first"), method: "chatgpt-token-sharing" },
+        { id: Credential.ID.make("second"), method: "chatgpt-token-sharing" },
+        { id: Credential.ID.make("browser"), method: "chatgpt-browser", workspace: "workspace-browser" },
+        { id: Credential.ID.make("device"), method: "chatgpt-headless", workspace: "workspace-device" },
+      ]
       const layer = resolverLayer({
         provider: acmeProvider({ id: Provider.ID.openai, experimental: undefined }),
         identities: identities(unused),
         integrations: integrations(unused, (connection, expected) => {
           expect(expected).toEqual({
             integrationID: Integration.ID.make("openai"),
-            methodID: Integration.MethodID.make("chatgpt-token-sharing"),
+            methods: ["chatgpt-token-sharing", "chatgpt-browser", "chatgpt-headless"],
           })
-          if (connection.type !== "credential" || !accounts.includes(connection.id)) return Effect.undefined
+          if (connection.type !== "credential") return Effect.undefined
+          const account = accounts.find((item) => item.id === connection.id)
+          if (!account) return Effect.undefined
           return Effect.succeed(
             Credential.OAuth.make({
               type: "oauth",
-              methodID: Integration.MethodID.make("chatgpt-token-sharing"),
+              methodID: Integration.MethodID.make(account.method),
+              metadata: account.workspace ? { accountID: account.workspace } : undefined,
               access: `test-token-${connection.id}`,
               refresh: "fixture",
               expires: 0,
@@ -616,16 +660,36 @@ describe("ModelResolver", () => {
           accounts,
           (account) =>
             Effect.gen(function* () {
-              const resolved = yield* resolver.resolveModel(selected, undefined, account)
-              expect(resolved.credentialID).toBe(account)
-              expect((yield* sent(resolved.model)).headers.authorization).toBe(`Bearer test-token-${account}`)
+              const resolved = yield* resolver.resolveModel(
+                { ...selected, headers: { "ChatGPT-Account-Id": "primary" } },
+                undefined,
+                account.id,
+              )
+              expect(resolved.credentialID).toBe(account.id)
+              const wire = yield* sent(resolved.model)
+              expect(wire.headers.authorization).toBe(`Bearer test-token-${account.id}`)
+              if (account.workspace) expect(wire.headers["chatgpt-account-id"]).toBe(account.workspace)
+              else expect(wire.headers["chatgpt-account-id"]).toBeUndefined()
+              expect(wire.url).toStartWith(
+                account.workspace ? "https://chatgpt.com/backend-api/codex/" : "https://api.openai.com/v1/",
+              )
             }),
           { concurrency: "unbounded" },
+        )
+        const responses = { ...selected, package: "@opencode/ai/providers/openai/responses" }
+        const browser = yield* resolver.resolveModel(responses, undefined, accounts[2].id)
+        const request = yield* sent(browser.model)
+        expect(request.url).toStartWith("https://chatgpt.com/backend-api/codex/")
+        expect(request.headers["chatgpt-account-id"]).toBe("workspace-browser")
+        expect(request.headers.authorization).toBe("Bearer test-token-browser")
+        const compatible = { ...selected, package: "@opencode/ai/providers/openai-compatible/responses" }
+        expect(yield* Effect.flip(resolver.resolveModel(compatible, undefined, accounts[2].id))).toBeInstanceOf(
+          Integration.AuthorizationError,
         )
         const missing = yield* Effect.flip(resolver.resolveModel(selected, undefined, Credential.ID.make("missing")))
         expect(missing).toBeInstanceOf(Integration.AuthorizationError)
         const custom = { ...selected, settings: { baseURL: "https://example.test/v1" } }
-        const refused = yield* Effect.flip(resolver.resolveModel(custom, undefined, accounts[0]))
+        const refused = yield* Effect.flip(resolver.resolveModel(custom, undefined, accounts[0].id))
         expect(refused).toBeInstanceOf(Integration.AuthorizationError)
       }).pipe(Effect.provide(layer))
     })

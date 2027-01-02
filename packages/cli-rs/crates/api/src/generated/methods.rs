@@ -72,6 +72,7 @@ impl Client {
     endpoint!(" `POST /api/experimental/session/:sessionID/side` (`side.create`)", experimental_session_side_create, experimental_session_side_create_call, data, ExperimentalSessionSideCreateOutput, input: ExperimentalSessionSideCreateInput);
     endpoint!(" `GET /api/experimental/session/:sessionID/side` (`side.list`)", experimental_session_side_list, experimental_session_side_list_call, data, ExperimentalSessionSideListOutput, input: ExperimentalSessionSideListInput);
     endpoint!(" `GET /api/experimental/session/:sessionID/side/metadata` (`side.metadata`)", experimental_session_side_metadata, experimental_session_side_metadata_call, data, ExperimentalSessionSideMetadataOutput, input: ExperimentalSessionSideMetadataInput);
+    endpoint!(" `POST /api/experimental/session/arc-account/migrate` (`migrateArcAccount`)", experimental_session_migrate_arc_account, experimental_session_migrate_arc_account_call, data, ExperimentalSessionMigrateArcAccountOutput, input: ExperimentalSessionMigrateArcAccountInput);
     endpoint!(" `POST /api/experimental/session/:sessionID/skill` (`skill`)", experimental_session_skill, experimental_session_skill_call, empty, (), input: ExperimentalSessionSkillInput);
     endpoint!(" `POST /api/experimental/session/:sessionID/wait` (`wait`)", experimental_session_wait, experimental_session_wait_call, empty, (), input: ExperimentalSessionWaitInput);
     endpoint!(" `GET /api/experimental/session/:sessionID/context/usage` (`contextUsage`)", experimental_session_context_usage, experimental_session_context_usage_call, data, ExperimentalSessionContextUsageOutput, input: ExperimentalSessionContextUsageInput);
@@ -281,6 +282,8 @@ impl Client {
     );
     endpoint!(" `GET /api/websearch/provider` (`providers`)", websearch_providers, websearch_providers_call, json, WebsearchProvidersOutput, input: WebsearchProvidersInput);
     endpoint!(" `POST /api/websearch` (`query`)", websearch_query, websearch_query_call, json, WebsearchQueryOutput, input: WebsearchQueryInput);
+    endpoint!(" `GET /api/experimental/usage/codex-models` (`codexModels`)", experimental_usage_codex_models, experimental_usage_codex_models_call, json, ExperimentalUsageCodexModelsOutput, input: ExperimentalUsageCodexModelsInput);
+    endpoint!(" `GET /api/experimental/usage/codex/:credentialID` (`codex`)", experimental_usage_codex, experimental_usage_codex_call, json, ExperimentalUsageCodexOutput, input: ExperimentalUsageCodexInput);
     endpoint!(" `GET /api/experimental/usage/limits` (`limits`)", experimental_usage_limits, experimental_usage_limits_call, json, ExperimentalUsageLimitsOutput, input: ExperimentalUsageLimitsInput);
     endpoint!(" `GET /api/experimental/flag` (`get`)", experimental_flag_get, experimental_flag_get_call, json, ExperimentalFlagGetOutput, input: ExperimentalFlagGetInput);
     endpoint!(" `GET /api/config` (`get`)", config_get, config_get_call, json, ConfigGetOutput, input: ConfigGetInput);
